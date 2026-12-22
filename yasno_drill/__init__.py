@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Yasno Drill — 俄语词形填空练习生成器。
+"""Yasno Drill — 俄语词形填空 & 词库专项练习生成器。
 
 把俄语句子变成「括号里的词该用哪种形式」的练习题：
 去掉目标词留空，提示原形（+ 可选中文释义），答案就是原句里的词形，
 并附带格 / 数 / 时态 / 人称的中文解析。可导出离线 HTML 测验页、Anki 友好 TSV 或 JSON。
+
+0.2.0 起新增词库专项练习（需要可选的 `yasno_corpus`，`--source lexicon`）：
+重音填空（重音在第几个元音）、体对应（未完成体 ↔ 完成体）、例句挖空（例句里的变格 / 变位词形）。
 
 快速开始::
 
@@ -14,9 +17,13 @@
     print(check_answer(qs[0], qs[0].word))   # True
     open("drill.html", "w", encoding="utf-8").write(to_html(qs))
 
+    from yasno_drill import build_lexicon_questions
+    lex_qs = build_lexicon_questions(count=12, seed=7)   # 重音 / 体对应 / 例句挖空
+
 命令行::
 
     python -m yasno_drill generate --source builtin --count 10
+    python -m yasno_drill generate --source lexicon --kinds stress,aspect,cloze --count 20 --out lexicon.html
     python -m yasno_drill info
 """
 
@@ -31,9 +38,16 @@ from .generator import (
     sentences_from_text,
 )
 from .gloss import gloss_for
+from .lexicon import (
+    LEX_KINDS,
+    build_lexicon_questions,
+    lexicon_available,
+    lexicon_info,
+    lexicon_pool,
+)
 from .render import render, to_html, to_json, to_tsv
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = [
     "__version__",
     "DEFAULT_POS",
@@ -49,4 +63,9 @@ __all__ = [
     "to_html",
     "to_json",
     "to_tsv",
+    "LEX_KINDS",
+    "build_lexicon_questions",
+    "lexicon_available",
+    "lexicon_info",
+    "lexicon_pool",
 ]

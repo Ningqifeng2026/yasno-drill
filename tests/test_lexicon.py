@@ -1,0 +1,255 @@
+# -*- coding: utf-8 -*-
+"""词库专项练习（yasno_drill.lexicon）的测试：合成词条部分不依赖 yasno_corpus，
+真实词库部分在 yasno_corpus 可用时才运行（pytest.importorskip）。"""
+
+import json
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from yasno_drill import Question, check_answer, normalize_answer, to_html  # noqa: E402
+from yasno_drill.cli import main as cli_main  # noqa: E402
+from yasno_drill.lexicon import (  # noqa: E402
+    LEX_KINDS,
+    aspect_question,
+    build_lexicon_questions,
+    cloze_question,
+    lexicon_entry_count,
+    lexicon_info,
+    lexicon_pool,
+    parse_kinds,
+    stress_index,
+    stress_question,
+    stressed,
+    vowel_ordinal,
+)
+from yasno_drill.render import TSV_COLUMNS, render  # noqa: E402
+
+
+def _row(**kw):
+    base = {
+        "ru": "", "stress": "", "zh": "", "pos": "", "gender": "", "aspect": "", "pair": "",
+        "level": "A2", "domain": "daily", "example_ru": "", "example_zh": "", "note": "",
+        "source": "yasno-original", "status": "verified",
+    }
+    base.update(kw)
+    return base
+
+
+MILK = _row(ru="молоко", stress="6", zh="牛奶", pos="noun", gender="n", level="A1",
+            example_ru="Дети пьют молоко на завтрак.", example_zh="孩子们早餐喝牛奶。")
+DO = _row(ru="делать", stress="2", zh="做", pos="verb", aspect="ipf", pair="сделать",
+          example_ru="Я делаю уроки каждый вечер.", example_zh="我每天晚上做作业。")
+MADE = _row(ru="сделать", stress="3", zh="做完", pos="verb", aspect="pf", pair="делать",
+            example_ru="Он уже сделал домашнее задание.", example_zh="他已经做完家庭作业了。")
+BREAD = _row(ru="хлеб", stress="3", zh="面包", pos="noun", gender="m", level="A1",
+             example_ru="На столе не было хлеба.", example_zh="桌上没有面包。")
+
+
+# ---------------------------------------------------------------- 重音工具
+
+def test_stress_helpers():
+    assert stress_index("молоко", "6") == 6
+    assert stress_index("молоко", "0") == 0          # 无元音前置词
+    assert stress_index("молоко", "3") == 0          # 指向辅音 л
+    assert stress_index("молоко", "99") == 0
+    assert stress_index("молоко", "bad") == 0
+    assert stressed("молоко", "6") == "молоко\u0301"
+    assert stressed("в", "0") == "в"
+    assert vowel_ordinal("молоко", "6") == 3
+    assert vowel_ordinal("молоко", "2") == 1
+    assert vowel_ordinal("молоко", "0") == 0
+
+
+def test_stress_question_synthetic():
+    q = stress_question(MILK, "q-0001")
+    assert q is not None and q.kind == "stress" and q.source == "lexicon"
+    assert q.prompt == "молоко" and q.lemma == "молоко"
+    assert q.word == "3" and q.answer_display == "молоко\u0301"
+    assert q.instruction and q.context_label == "例句" and q.sentence == MILK["example_ru"]
+    assert q.features == ["重音在第 3 个元音「о」"]
+    assert q.pos == "NOUN" and q.pos_zh == "名词" and q.level == "A1"
+    assert check_answer(q, "3") and check_answer(q, " 3 ") and not check_answer(q, "2")
+    # cue 仍用「原形 · 词性 · 释义」格式
+    assert q.cue == "молоко · 名词 · 牛奶"
+    # 单音节、无重音、多词固定搭配不出重音题
+    assert stress_question(_row(ru="дом", stress="2", zh="房子", pos="noun"), "q-1") is None
+    assert stress_question(_row(ru="молоко", stress="0", zh="牛奶", pos="noun"), "q-1") is None
+    assert stress_question(_row(ru="до свидания", stress="2", zh="再见", pos="phrase"), "q-1") is None
+
+
+# ---------------------------------------------------------------- 体对应
+
+def test_aspect_question_synthetic():
+    by_ru = {"делать": DO, "сделать": MADE}
+    q = aspect_question(DO, "q-0002", by_ru)
+    assert q is not None and q.kind == "aspect"
+    assert q.prompt == "делать → ___" and q.word == "сделать" and q.lemma == "делать"
+    assert q.answer_display == "сде\u0301лать"  # 用对应词条的重音展示
+    assert q.instruction == "写出体对应词（未完成体 → 完成体）。"
+    assert q.features == ["未完成体 → 完成体", "做完"]
+    assert q.extra == {"aspect": "ipf", "target_aspect": "pf", "pair_zh": "做完"}
+    assert check_answer(q, "сделать") and check_answer(q, "СДЕЛАТЬ")
+    # 方向反过来：完成体 → 未完成体
+    back = aspect_question(MADE, "q-0003", by_ru)
+    assert back is not None and back.word == "делать" and "完成体 → 未完成体" in back.instruction
+    # 没有对应词 / 体未知 / 自己对应自己 → 不出题
+    assert aspect_question(_row(ru="делать", stress="2", aspect="ipf", pair=""), "q-1", by_ru) is None
+    assert aspect_question(_row(ru="делать", stress="2", aspect="", pair="сделать"), "q-1", by_ru) is None
+    assert aspect_question(_row(ru="делать", stress="2", aspect="ipf", pair="делать"), "q-1", by_ru) is None
+
+
+# ---------------------------------------------------------------- 例句挖空
+
+def test_cloze_question_synthetic():
+    q = cloze_question(BREAD, "q-0004")
+    assert q is not None and q.kind == "cloze"
+    assert q.lemma == "хлеб" and q.word == "хлеба" and q.answer_display == "хлеба"
+    assert q.prompt == "На столе не было ___." and "___" in q.prompt
+    assert q.sentence == BREAD["example_ru"] and q.context_label == "完整例句"
+    assert q.instruction and q.features == ["名词", "阳性"]
+    assert check_answer(q, "хлеба") and not check_answer(q, "хлеб")
+    # 例句里就是原形 → 太简单，跳过
+    assert cloze_question(dict(BREAD, example_ru="Утром мы едим хлеб с маслом."), "q-1") is None
+    # 例句里找不到目标词 / 没有例句 → 跳过
+    assert cloze_question(dict(BREAD, example_ru="Это очень вкусно."), "q-1") is None
+    assert cloze_question(dict(BREAD, example_ru=""), "q-1") is None
+
+
+# ---------------------------------------------------------------- 题型解析 / 抽样 / 判分兼容
+
+def test_parse_kinds():
+    assert parse_kinds(None) == list(LEX_KINDS)
+    assert parse_kinds("stress,aspect") == ["stress", "aspect"]
+    assert parse_kinds("重音，体,挖空") == ["stress", "aspect", "cloze"]
+    assert parse_kinds(("aspect", "aspect", "cloze")) == ["aspect", "cloze"]
+    assert parse_kinds("") == list(LEX_KINDS)
+    with pytest.raises(ValueError):
+        parse_kinds("stress,bogus")
+
+
+def test_normalize_answer_ignores_stress_mark():
+    assert normalize_answer("молоко\u0301") == normalize_answer("молоко") == "молоко"
+    q = Question(id="q-1", sentence="Он сделал это.", prompt="Он ___ это.", word="сделал",
+                 lemma="сделать", pos="VERB", pos_zh="动词", features=[])
+    assert check_answer(q, "сде́лал") and check_answer(q, "СДЕЛАЛ")
+
+
+def test_build_lexicon_questions_synthetic_rows():
+    rows = [MILK, DO, MADE, BREAD]
+    qs = build_lexicon_questions(count=10, seed=5, rows=rows)
+    kinds = [q.kind for q in qs]
+    # 合成数据里：重音 3 题（молоко / делать / хлеб……сделать 单音节）、体对应 2 题、挖空 ≥1 题
+    assert set(kinds) == {"stress", "aspect", "cloze"}
+    assert [q.id for q in qs] == ["q-%04d" % i for i in range(1, len(qs) + 1)]
+    # seed 可复现
+    assert [q.to_dict() for q in qs] == [q.to_dict() for q in build_lexicon_questions(count=10, seed=5, rows=rows)]
+    # 按题型过滤、按难度过滤
+    only_aspect = build_lexicon_questions(count=5, seed=1, kinds=("aspect",), rows=rows)
+    assert len(only_aspect) == 2 and all(q.kind == "aspect" for q in only_aspect)
+    a1 = build_lexicon_questions(count=10, seed=1, levels=("A1",), rows=rows)
+    assert a1 and all(q.level == "A1" for q in a1)
+    assert build_lexicon_questions(count=0, rows=rows) == []
+    assert build_lexicon_questions(count=5, seed=1, levels=("C2",), rows=rows) == []
+    pools = lexicon_pool(None, rows=rows)
+    assert set(pools) == set(LEX_KINDS) and all(pools[k] for k in LEX_KINDS)
+
+
+def test_lexicon_question_renders_html_and_tsv():
+    rows = [MILK, DO, MADE, BREAD]
+    qs = build_lexicon_questions(count=6, seed=5, rows=rows)
+    page = to_html(qs, title="词库专项测试")
+    assert page.startswith("<!DOCTYPE html>") and "词库专项测试" in page and "俄语词形填空" in page
+    assert '"kind": "stress"' in page or '"kind":"stress"' in page
+    # JSON 往返后 answer_display / instruction / kind 都在
+    data = json.loads(render(qs, "json"))
+    assert {"kind", "instruction", "answer_display", "context_label", "extra"} <= set(data[0])
+    # TSV 追加了新列且旧列顺序不变
+    lines = render(qs, "tsv").strip("\n").split("\n")
+    assert lines[0] == "\t".join(TSV_COLUMNS)
+    assert TSV_COLUMNS[:8] == ("id", "prompt", "cue", "answer", "features", "gloss", "source", "sentence")
+    assert TSV_COLUMNS[8:] == ("kind", "answer_display", "instruction")
+
+
+# ---------------------------------------------------------------- 真实词库（需要 yasno_corpus）
+
+def _require_corpus():
+    pytest.importorskip("yasno_corpus", reason="需要 yasno_corpus 才能测真实词库")
+
+
+def test_lexicon_real_corpus_pools():
+    _require_corpus()
+    assert lexicon_entry_count() >= 1500
+    info = lexicon_info()
+    assert info["available"] and info["entries"] == lexicon_entry_count()
+    pools = info["pools"]
+    assert pools["stress"] >= 1000 and pools["aspect"] >= 400 and pools["cloze"] >= 500
+    # 真实抽题：三种题型都出现、可判分、约束成立
+    qs = build_lexicon_questions(count=18, seed=11)
+    assert len(qs) == 18 and {q.kind for q in qs} == set(LEX_KINDS)
+    for q in qs:
+        assert q.source == "lexicon" and q.instruction and q.gloss and q.level and q.domain
+        assert check_answer(q, q.word)
+        if q.kind == "stress":
+            assert q.word.isdigit() and q.answer_display != q.prompt
+            assert q.answer_display.replace("\u0301", "") == q.prompt
+        elif q.kind == "aspect":
+            assert "___" in q.prompt and q.word != q.lemma
+        else:
+            assert "___" in q.prompt and q.word in q.sentence
+            assert q.word.casefold() != q.lemma.casefold()
+            assert "___" not in q.word
+    assert [q.to_dict() for q in qs] == [q.to_dict() for q in build_lexicon_questions(count=18, seed=11)]
+    # 难度 / 领域过滤
+    a1 = lexicon_pool(("stress",), levels=("A1",))["stress"]
+    assert a1 and all(q.level == "A1" for q in a1)
+    travel = lexicon_pool(None, domains=("travel",))
+    assert all(q.domain == "travel" for k in travel for q in travel[k])
+
+
+def test_lexicon_cli_generate(tmp_path, capsys):
+    _require_corpus()
+    out = tmp_path / "lex.tsv"
+    rc = cli_main(["generate", "--source", "lexicon", "--kinds", "stress,aspect,cloze",
+                   "--count", "9", "--seed", "2", "--out", str(out)])
+    text = capsys.readouterr().out
+    assert rc == 0 and "来源：lexicon" in text and "已生成 9 道题" in text
+    lines = out.read_text(encoding="utf-8").strip("\n").split("\n")
+    assert lines[0] == "\t".join(TSV_COLUMNS) and len(lines) == 10
+    kinds = {line.split("\t")[TSV_COLUMNS.index("kind")] for line in lines[1:]}
+    assert kinds == {"stress", "aspect", "cloze"}
+
+    html = tmp_path / "lex.html"
+    rc = cli_main(["generate", "--source", "lexicon", "--kinds", "重音,挖空", "--count", "4",
+                   "--seed", "2", "--levels", "A1,A2", "--out", str(html)])
+    capsys.readouterr()
+    assert rc == 0
+    page = html.read_text(encoding="utf-8")
+    assert "Yasno Drill · 词库专项练习" in page
+    assert "重音在第几个元音上" in page and "根据原形和词义" in page
+    data = json.loads(render(build_lexicon_questions(count=4, seed=2, kinds=("stress", "cloze")), "json"))
+    assert len(data) == 4
+
+
+def test_lexicon_cli_errors(tmp_path, capsys):
+    _require_corpus()
+    # 非法题型 → 2
+    assert cli_main(["generate", "--source", "lexicon", "--kinds", "bogus", "--out", str(tmp_path / "a.html")]) == 2
+    # 难度过滤后为空 → 3
+    assert cli_main(["generate", "--source", "lexicon", "--levels", "Z9", "--out", str(tmp_path / "b.html")]) == 3
+    # 领域过滤后为空 → 3
+    assert cli_main(["generate", "--source", "lexicon", "--domains", "nope", "--out", str(tmp_path / "c.html")]) == 3
+    capsys.readouterr()
+
+
+def test_cli_info_reports_lexicon(capsys):
+    _require_corpus()
+    assert cli_main(["info", "--json"]) == 0
+    info = json.loads(capsys.readouterr().out)
+    assert info["lexicon"]["available"] is True and info["lexicon"]["entries"] >= 1500
+    assert cli_main(["info"]) == 0
+    out = capsys.readouterr().out
+    assert "yasno_corpus 词库" in out and "重音填空" in out

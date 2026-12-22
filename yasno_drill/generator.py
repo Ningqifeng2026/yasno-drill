@@ -68,6 +68,12 @@ class Question:
     level: str = ""
     domain: str = ""
     zh: str = ""           # 原句中文（给「看译文」提示用，题面默认不显示）
+    # --- 以下为 0.2.0 新增：支持词库专项练习（重音 / 体对应 / 例句挖空） ---
+    kind: str = "form"          # 题型：form（词形填空）/ stress / aspect / cloze
+    instruction: str = ""       # 题面中文作答说明（空则由前端给默认说明）
+    answer_display: str = ""    # 反馈里展示的标准答案（如带重音的词形；空则用 word）
+    context_label: str = "原句"  # 反馈里 sentence 的标签（原句 / 例句 / 完整例句）
+    extra: Dict[str, str] = field(default_factory=dict)  # 题型相关的附加元数据
 
     @property
     def cue(self) -> str:
@@ -222,9 +228,9 @@ def build_questions(
 
 
 def normalize_answer(text: str) -> str:
-    """判分用的归一化：大小写不敏感、ё→е、去首尾空白与多余空格。"""
+    """判分用的归一化：大小写不敏感、ё→е、去掉组合重音符（U+0301）、去首尾空白与多余空格。"""
     s = (text or "").strip().casefold()
-    s = s.replace("ё", "е")
+    s = s.replace("ё", "е").replace("\u0301", "")
     s = re.sub(r"\s+", " ", s)
     return s
 

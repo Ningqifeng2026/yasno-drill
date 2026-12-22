@@ -7,6 +7,7 @@
     python -m yasno_drill generate --source builtin --count 10 --seed 7 --out demo.html
     python -m yasno_drill generate --source corpus --levels A2,B1 --count 30 --format tsv --out drills.tsv
     python -m yasno_drill generate --source text --file book.txt --only nouns,verbs --out drills.json
+    python -m yasno_drill generate --source lexicon --kinds stress,aspect,cloze --count 20 --out lex.html
     python -m yasno_drill info
 
 退出码：0 成功；2 参数/文件错误；3 没有生成任何题目（来源里没有可出题的词）。
@@ -29,6 +30,12 @@ from .generator import (
     sentences_from_text,
 )
 from .gloss import gloss_sources
+from .lexicon import (
+    build_lexicon_questions,
+    lexicon_available,
+    lexicon_info,
+    parse_kinds,
+)
 from .morph import get_morph
 from .render import render
 
@@ -61,6 +68,33 @@ def _parse_levels(levels: Optional[str]) -> Optional[List[str]]:
         return None
     items = [x.strip().upper() for x in levels.replace("，", ",").split(",") if x.strip()]
     return items or None
+
+
+def _parse_kinds(kinds: Optional[str]) -> List[str]:
+    """词库题型（仅 --source lexicon 用）；未知题型抛 ValueError。"""
+    if not kinds:
+        return parse_kinds(None)
+    return parse_kinds(kinds)
+
+
+def _parse_domains(domains: Optional[str]) -> Optional[List[str]]:
+    if not domains:
+        return None
+    items = [x.strip().lower() for x in domains.replace("，", ",").split(",") if x.strip()]
+    return items or None
+
+
+def _write_output(text: str, out: str) -> bool:
+    try:
+        parent = os.path.dirname(os.path.abspath(out))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(out, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    except OSError as exc:
+        print("写入失败：%s" % exc, file=sys.stderr)
+        return False
+    return True
 
 
 def _guess_format(out: str, fmt: Optional[str]) -> str:
@@ -117,6 +151,16 @@ def cmd_generate(args) -> int:
         pos = _parse_only(args.only)
         levels = _parse_levels(args.levels)
         fmt = _guess_format(args.out, args.format)
+        kinds = _parse_kinds(getattr(args, "kinds", None))
+        domains = _parse_domains(getattr(args, "domains", None))
+    except ValueError as exc:
+        print("参数错误：" + str(exc), file=sys.stderr)
+        return 2
+
+    if args.source == "lexicon":
+        return _cmd_generate_lexicon(args, fmt, kinds, levels, domains)
+
+    try:
         sentences, used_source = _load_sentences(args.source, args.file, levels)
     except ValueError as exc:
         print("参数错误：" + str(exc), file=sys.stderr)
@@ -125,7 +169,7 @@ def cmd_generate(args) -> int:
     if not sentences:
         print(
             "没有可用句子（来源 %s%s）。"
-            "提示：--source corpus 需要先安装 yasno-corpus；或改用 --source builtin / --source text --file xxx.txt。"
+            "提示：--source corpus 需要先安装 yasno-corpus；或改用 --source builtin / --source text --file xxx.txt / --source lexicon。"
             % (used_source, ("，levels=" + ",".join(levels)) if levels else ""),
             file=sys.stderr,
         )
@@ -148,20 +192,48 @@ def cmd_generate(args) -> int:
         print("这些句子里没有找到可出题的词（试试换来源或 --only）。", file=sys.stderr)
         return 3
 
-    text = render(questions, fmt, title=args.title)
-    try:
-        parent = os.path.dirname(os.path.abspath(args.out))
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
-    except OSError as exc:
-        print("写入失败：%s" % exc, file=sys.stderr)
+    title = args.title or "Yasno Drill · 俄语词形填空"
+    text = render(questions, fmt, title=title)
+    if not _write_output(text, args.out):
         return 2
 
     print(
         "已生成 %d 道题（来源：%s，词性：%s，格式：%s）→ %s"
         % (len(questions), used_source, ",".join(pos), fmt, os.path.abspath(args.out))
+    )
+    return 0
+
+
+def _cmd_generate_lexicon(args, fmt: str, kinds: List[str], levels: Optional[List[str]], domains: Optional[List[str]]) -> int:
+    """--source lexicon：用 yasno_corpus 详细词库出重音填空 / 体对应 / 例句挖空题。"""
+    if not lexicon_available():
+        print(
+            "没有可用的词库（--source lexicon 需要先安装 yasno-corpus，或把 yasno-corpus 仓库与本仓库并排放置）。",
+            file=sys.stderr,
+        )
+        return 3
+    questions = build_lexicon_questions(
+        count=args.count,
+        seed=args.seed,
+        kinds=kinds,
+        levels=levels,
+        domains=domains,
+    )
+    if not questions:
+        print(
+            "词库里没有符合条件的题目（试试换 --kinds / --levels / --domains，或调大 --count）。",
+            file=sys.stderr,
+        )
+        return 3
+
+    title = args.title or "Yasno Drill · 词库专项练习"
+    text = render(questions, fmt, title=title)
+    if not _write_output(text, args.out):
+        return 2
+
+    print(
+        "已生成 %d 道题（来源：lexicon，题型：%s，格式：%s）→ %s"
+        % (len(questions), ",".join(kinds), fmt, os.path.abspath(args.out))
     )
     return 0
 
@@ -176,12 +248,17 @@ def cmd_info(args) -> int:
         corpus_sentences = len(sentences_from_corpus())
     except Exception:
         corpus_sentences = 0
+    try:
+        lex = lexicon_info()
+    except Exception:
+        lex = {"available": False, "entries": 0, "pools": {}}
     info = {
         "name": "yasno-drill",
         "version": __version__,
         "pymorphy3": morph_ok,
         "builtin_sentences": len(SAMPLE_SENTENCES),
         "corpus_sentences": corpus_sentences,
+        "lexicon": lex,
         "gloss_sources": gloss_sources(),
     }
     if args.json:
@@ -191,9 +268,17 @@ def cmd_info(args) -> int:
         print("  pymorphy3        : %s" % ("可用" if morph_ok else "不可用（pip install pymorphy3 pymorphy3-dicts-ru）"))
         print("  内置示范句       : %d" % info["builtin_sentences"])
         print("  yasno_corpus 句子: %d" % info["corpus_sentences"])
+        if lex.get("available"):
+            pools = lex.get("pools") or {}
+            print(
+                "  yasno_corpus 词库: %d 条（重音填空 %d 题 / 体对应 %d 题 / 例句挖空 %d 题）"
+                % (lex.get("entries", 0), pools.get("stress", 0), pools.get("aspect", 0), pools.get("cloze", 0))
+            )
+        else:
+            print("  yasno_corpus 词库: 不可用（pip install yasno-corpus 后可用 --source lexicon）")
         gs = info["gloss_sources"]
         print("  中文释义来源     : yasno_reader=%s, yasno_corpus=%s" % (gs["yasno_reader"], gs["yasno_corpus"]))
-        print("  提示：没有任何释义来源也能出题，只是少了中文提示。")
+        print("  提示：没有任何释义来源也能出题，只是少了中文提示；--source lexicon 需要 yasno-corpus 词库。")
     return 0
 
 
@@ -206,16 +291,23 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="command")
 
     g = sub.add_parser("generate", help="生成练习题（默认输出 drill.html）")
-    g.add_argument("--source", default="auto", choices=("auto", "builtin", "corpus", "text"),
-                   help="句子来源：auto（优先 yasno_corpus，否则内置）/ builtin / corpus / text（默认 auto）")
+    g.add_argument("--source", default="auto", choices=("auto", "builtin", "corpus", "text", "lexicon"),
+                   help="题目来源：auto（优先 yasno_corpus 句子，否则内置）/ builtin / corpus / text / "
+                        "lexicon（yasno_corpus 词库专项：重音填空 / 体对应 / 例句挖空）（默认 auto）")
     g.add_argument("--file", default=None, help="--source text 时的文本文件（UTF-8）")
-    g.add_argument("--levels", default=None, help="只看某些难度，逗号分隔，如 A2,B1（仅 builtin / corpus）")
-    g.add_argument("--only", default=None, help="出题词性，逗号分隔：nouns, adjectives, verbs（默认三者都出）")
+    g.add_argument("--levels", default=None, help="只看某些难度，逗号分隔，如 A2,B1（builtin / corpus / lexicon）")
+    g.add_argument("--only", default=None, help="出题词性，逗号分隔：nouns, adjectives, verbs（默认三者都出；lexicon 不用）")
+    g.add_argument("--kinds", default=None,
+                   help="词库题型（仅 --source lexicon），逗号分隔：stress（重音填空）/ aspect（体对应）/ "
+                        "cloze（例句挖空），也可用中文：重音 / 体 / 挖空（默认三种都出）")
+    g.add_argument("--domains", default=None,
+                   help="词库领域过滤（仅 --source lexicon），逗号分隔，如 daily,business；"
+                        "可选 daily / tech / travel / business / news / literature / education / health / science / language / general")
     g.add_argument("--count", type=int, default=20, help="最多生成多少道题（默认 20）")
     g.add_argument("--seed", type=int, default=None, help="随机种子（便于复现同一套题）")
     g.add_argument("--out", default="drill.html", help="输出文件（默认 drill.html；扩展名决定格式）")
     g.add_argument("--format", default=None, help="输出格式：html / tsv / json（默认按 --out 扩展名推断）")
-    g.add_argument("--title", default="Yasno Drill · 俄语词形填空", help="HTML 标题")
+    g.add_argument("--title", default=None, help="HTML 标题（默认按来源：词形填空 / 词库专项练习）")
     g.add_argument("--no-gloss", action="store_true", help="不在题面提示中文释义")
     g.add_argument("--keep-ambiguous", action="store_true", help="保留有歧义的词形（默认跳过）")
     g.set_defaults(func=cmd_generate)

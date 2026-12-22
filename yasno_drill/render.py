@@ -9,7 +9,19 @@ from typing import Dict, List, Sequence
 
 from .generator import Question
 
-TSV_COLUMNS = ("id", "prompt", "cue", "answer", "features", "gloss", "source", "sentence")
+TSV_COLUMNS = (
+    "id",
+    "prompt",
+    "cue",
+    "answer",
+    "features",
+    "gloss",
+    "source",
+    "sentence",
+    "kind",
+    "answer_display",
+    "instruction",
+)
 
 
 def _clean(value: object) -> str:
@@ -64,6 +76,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .bar { height: 6px; background: var(--line); border-radius: 99px; overflow: hidden; flex: 1; min-width: 120px; }
   .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s; }
   .prompt { font-size: 24px; line-height: 1.55; margin: 6px 0 10px; word-break: break-word; }
+  .instr { color: var(--muted); font-size: 14px; margin: 2px 0 2px; }
   .prompt .blank { display: inline-block; min-width: 3em; border-bottom: 2px solid var(--accent);
                    color: var(--accent); text-align: center; font-weight: 700; }
   .cue { display: inline-block; background: var(--soft); color: #24407a; border-radius: 8px;
@@ -96,8 +109,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 </head>
 <body>
 <div class="wrap">
-  <h1>Yasno Drill · 俄语词形填空</h1>
-  <div class="sub">看句子把括号里的词变成正确的格 / 数 / 时态形式。按 <kbd>Enter</kbd> 检查，再按 <kbd>Enter</kbd> 下一题。</div>
+  <h1>%%TITLE%%</h1>
+  <div class="sub">俄语词形填空 · 词形变化 / 重音填空 / 体对应 / 例句挖空。按 <kbd>Enter</kbd> 检查，再按 <kbd>Enter</kbd> 下一题。</div>
 
   <div class="card" id="quiz">
     <div class="top">
@@ -105,6 +118,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <span class="bar"><i id="progress"></i></span>
       <span id="score">✓ 0</span>
     </div>
+    <div class="instr" id="instr"></div>
     <div class="prompt" id="prompt"></div>
     <div>
       <span class="cue" id="cue"></span>
@@ -125,7 +139,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div id="finalText" class="sub" style="margin:6px 0 10px"></div>
     <ul>
       <li>答错的题建议抄到生词本，隔天再做一遍。</li>
-      <li>想练更多题：回到命令行重新生成（可换 <code>--seed</code> / <code>--levels</code>）。</li>
+      <li>想练更多题：回到命令行重新生成（可换 <code>--seed</code> / <code>--levels</code> / <code>--kinds</code> / <code>--source lexicon</code>）。</li>
     </ul>
     <div class="row">
       <button class="primary" id="restartBtn">重新开始</button>
@@ -141,14 +155,20 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   var state = { order: [], idx: 0, ok: 0, bad: 0, answered: false, wrong: [] };
 
   var $ = function (id) { return document.getElementById(id); };
-  var promptEl = $("prompt"), cueEl = $("cue"), metaEl = $("meta"), fbEl = $("fb");
+  var promptEl = $("prompt"), cueEl = $("cue"), metaEl = $("meta"), fbEl = $("fb"), instrEl = $("instr");
   var inputEl = $("answer"), checkBtn = $("checkBtn"), showBtn = $("showBtn"), nextBtn = $("nextBtn");
   var counterEl = $("counter"), progressEl = $("progress"), scoreEl = $("score");
   var quizEl = $("quiz"), summaryEl = $("summary");
 
   function norm(s) {
-    return (s || "").trim().toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ");
+    return (s || "").trim().toLowerCase().replace(/ё/g, "е").replace(/\u0301/g, "").replace(/\s+/g, " ");
   }
+
+  var KIND_PLACEHOLDER = {
+    stress: "输入数字（第几个元音）…",
+    aspect: "写出体对应词…",
+    cloze: "补全 ___ 处的词形…"
+  };
 
   function shuffle(arr) {
     var a = arr.slice();
@@ -179,6 +199,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     fbEl.className = "fb";
     fbEl.textContent = "";
     renderPrompt(q);
+    instrEl.textContent = q.instruction || "根据原形提示，写出 ___ 处应填的正确词形。";
+    inputEl.placeholder = KIND_PLACEHOLDER[q.kind] || "输入正确形式…";
     cueEl.textContent = q.cue || (q.lemma + " · " + q.pos_zh);
     var meta = [];
     if (q.level) meta.push(q.level);
@@ -214,7 +236,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     var ans = document.createElement("div");
     var b = document.createElement("b");
     b.className = "ans";
-    b.textContent = q.answer;
+    b.textContent = q.answer_display || q.answer;
     ans.appendChild(b);
     if (q.features && q.features.length) {
       var feat = document.createElement("span");
@@ -226,7 +248,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     var full = document.createElement("div");
     full.className = "full";
-    full.textContent = "原句：" + q.sentence;
+    full.textContent = (q.context_label || "原句") + "：" + q.sentence;
     fbEl.appendChild(full);
 
     if (q.zh) {
@@ -279,7 +301,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     var total = state.order.length;
     var pct = total ? Math.round(state.ok / total * 100) : 0;
     $("finalScore").textContent = state.ok + " / " + total + "  （" + pct + "%）";
-    var extra = state.wrong.length ? "答错 " + state.wrong.length + " 题，其中：" + state.wrong.slice(0, 8).map(function (q) { return q.lemma + "→" + q.answer; }).join("、") + (state.wrong.length > 8 ? " …" : "") : "全部答对，太棒了！";
+    var extra = state.wrong.length ? "答错 " + state.wrong.length + " 题，其中：" + state.wrong.slice(0, 8).map(function (q) {
+      if (q.kind === "stress") { return (q.answer_display || q.lemma) + "（第 " + q.answer + " 个元音）"; }
+      return q.lemma + "→" + (q.answer_display || q.answer);
+    }).join("、") + (state.wrong.length > 8 ? " …" : "") : "全部答对，太棒了！";
     $("finalText").textContent = extra;
   }
 

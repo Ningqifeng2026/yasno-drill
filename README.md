@@ -1,7 +1,8 @@
-# Yasno Drill · 俄语词形填空练习生成器
+# Yasno Drill · 俄语词形填空 & 词库专项练习生成器
 
 > 从俄语句子中自动挖空**可练的词形**，生成一份**单文件、离线可用**的 HTML 测验；
 > 也能导出 Anki 友好的 TSV 与结构化 JSON。中文界面，零联网，专为俄语学习者设计。
+> 0.2.0 起新增**词库专项练习**：用 Yasno 的带重音详细词库出「重音填空 / 体对应 / 例句挖空」三类题。
 
 [![CI](https://github.com/Ningqifeng2026/yasno-drill/actions/workflows/ci.yml/badge.svg)](https://github.com/Ningqifeng2026/yasno-drill/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
@@ -16,6 +17,8 @@
 Yasno Drill 只做一件事：**把你手上的任何俄语句子，变成可练的词形填空题**。
 
 - 句源：内置 16 句 + 可选 `yasno-corpus`（601 句，A1–C2）+ 你自己的任意文本（小说/课文/新闻）
+- 词库专项（`--source lexicon`，可选）：`yasno-corpus` 的 1862 条带重音详细词库 →
+  重音填空 / 体对应（未完成体 ↔ 完成体）/ 例句挖空
 - 形态：`pymorphy3`（OpenCorpora 词典），给出格/数/性/时/人称的中文标注
 - 释义：可选，自动从 `yasno_reader` / `yasno_corpus` 查中文释义
 - 产物：单文件 HTML 测验（手机/电脑都能直接打开）、Anki TSV、JSON
@@ -47,7 +50,12 @@ python -m yasno_drill generate --source text --file book.txt --only nouns,adject
 python -m yasno_drill generate --format tsv  --out drill.tsv --count 50 --seed 1
 python -m yasno_drill generate --format json --out drill.json --count 50 --seed 1
 
-# 5) 查看环境（pymorphy3 / 语料句数 / 释义来源）
+# 5) 词库专项练习（需要 yasno-corpus；重音填空 / 体对应 / 例句挖空）
+python -m yasno_drill generate --source lexicon --count 20 --seed 7 --out lexicon.html
+python -m yasno_drill generate --source lexicon --kinds aspect --levels A2,B1 --out aspect.html
+python -m yasno_drill generate --source lexicon --kinds 重音,挖空 --domains daily,travel --out mix.html
+
+# 6) 查看环境（pymorphy3 / 语料句数 / 词库题量 / 释义来源）
 python -m yasno_drill info
 ```
 
@@ -57,19 +65,21 @@ python -m yasno_drill info
 
 | 参数 | 说明 |
 | --- | --- |
-| `--source {auto,builtin,corpus,text}` | 句子来源；`auto` 优先 `yasno_corpus`，否则用内置句 |
+| `--source {auto,builtin,corpus,text,lexicon}` | 题目来源；`auto` 优先 `yasno_corpus` 句子，否则用内置句；`lexicon` = 词库专项练习（需要 `yasno-corpus`） |
 | `--file FILE` | `--source text` 时的文本文件（UTF-8，按 `.!?…` 切句） |
-| `--levels A2,B1` | 只保留指定难度（仅 `builtin` / `corpus`） |
-| `--only nouns,adjectives,verbs` | 出题词性，逗号分隔（默认三种都出） |
+| `--levels A2,B1` | 只保留指定难度（`builtin` / `corpus` / `lexicon`） |
+| `--only nouns,adjectives,verbs` | 出题词性，逗号分隔（默认三种都出；`lexicon` 不用） |
+| `--kinds stress,aspect,cloze` | 词库题型（仅 `--source lexicon`），也接受中文 `重音 / 体 / 挖空`（默认三种都出） |
+| `--domains daily,business` | 词库领域过滤（仅 `--source lexicon`），可选 `daily / tech / travel / business / news / literature / education / health / science / language / general` |
 | `--count 20` | 最多生成多少道题 |
 | `--seed 42` | 随机种子，便于复现同一套题 |
 | `--out drill.html` | 输出文件；**扩展名决定格式**（`.html` / `.tsv` / `.json`） |
 | `--format html\|tsv\|json` | 显式指定格式（优先于扩展名） |
-| `--title "…"` | HTML 标题 |
+| `--title "…"` | HTML 标题（默认按来源：俄语词形填空 / 词库专项练习） |
 | `--no-gloss` | 不在题面提示中文释义 |
 | `--keep-ambiguous` | 保留高分歧义词形（默认跳过） |
 
-退出码：`0` 成功 · `2` 参数/文件错误或缺少 `pymorphy3` · `3` 没有可用句子/题目。
+退出码：`0` 成功 · `2` 参数/文件错误或缺少 `pymorphy3` · `3` 没有可用句子/题目（或没有 `yasno-corpus` 词库）。
 
 ## 生成的东西长什么样
 
@@ -81,13 +91,47 @@ python -m yasno_drill info
 **TSV**（Anki 友好，制表符分隔，无引号）：
 
 ```
-id	prompt	cue	answer	features	gloss	source	sentence
-q-0001	Не забудьте приложить к ___ копию счёта.	письмо · 名词 · 信	письму	与格 / 单数 / 中性	信	sn-0152	Не забудьте приложить к письму копию счёта.
-q-0002	Многие ___ предпочитают жить в больших городах.	человек · 名词 · 人	люди	主格 / 复数	人	sn-0288	Многие люди предпочитают жить в больших городах.
+id	prompt	cue	answer	features	gloss	source	sentence	kind	answer_display	instruction
+q-0001	Врач ___ ему больше отдыхать и меньше работать.	посоветовать · 动词 · 建议（一次）	посоветовал	过去时 / 阳性 / 单数	建议（一次）	b-0014	Врач посоветовал ему больше отдыхать и меньше работать.	form		
+q-0002	Я читаю интересную ___ в библиотеке.	книга · 名词 · 书	книгу	宾格 / 单数 / 阴性	书	b-0001	Я читаю интересную книгу в библиотеке.	form		
 ```
 
-**JSON**：题目数组，字段 `id / sentence / prompt / word / answer / lemma / pos / pos_zh / features / gloss / source / level / domain / zh / cue`。
+0.2.0 起在末尾**追加**三列 `kind / answer_display / instruction`（前 8 列顺序不变，旧的 Anki 模板不受影响）：
+`kind` 是题型（`form` / `stress` / `aspect` / `cloze`），`answer_display` 是反馈里展示的标准答案（如带重音的词形），
+`instruction` 是题面作答说明（词形填空题留空，由页面给默认说明）。
+
+**JSON**：题目数组，字段 `id / sentence / prompt / word / answer / lemma / pos / pos_zh / features / gloss / source / level / domain / zh / cue`，
+0.2.0 起另有 `kind / instruction / answer_display / context_label / extra`。
 （`word` 与 `answer` 同值；`features` 是数组，TSV 里用 ` / ` 连接。）
+
+## 词库专项练习（`--source lexicon`，0.2.0 新增）
+
+用 `yasno-corpus` 的**带重音详细词库**（`lexicon.tsv`，当前 1862 条，A1–C2）直接出题，不需要句子语料：
+
+| `kind` | 题型 | 题面 | 答案 | 反馈 |
+| --- | --- | --- | --- | --- |
+| `stress` | 重音填空 | 不带重音的词（`молоко`）+ 作答说明「重音在第几个元音上？」 | 重读元音的序号（`3`，从左到右，1 起） | `молоко́`（组合尖音符 U+0301）+「重音在第 3 个元音「о」」+ 词库例句 |
+| `aspect` | 体对应 | `делать → ___` +「写出体对应词（未完成体 → 完成体）」 | 对应体动词（`сделать`） | `сде́лать` + 体方向 + 对应词释义 + 词库例句 |
+| `cloze` | 例句挖空 | 词库例句里挖掉变格 / 变位后的目标词（`На столе не было ___.`） | 该词形（`хлеба`） | 完整例句 + 中文翻译 +「名词 / 阳性」 |
+
+- 当前词库能出的题量（`python -m yasno_drill info` 会显示）：重音填空 1603 · 体对应 474 · 例句挖空 848；
+- 重音题只出**多音节单词**（单音节元音位置唯一，太简单）；固定搭配、无元音前置词不出；
+- 体对应只出词库里 `aspect` 为 `ipf/pf` 且带 `pair` 的词条，自动按方向出题（未完成体 → 完成体 或 反过来）；
+- 例句挖空只出「例句里是变格 / 变位词形」的词条（例句里正好是原形的跳过，否则答案等于提示原形）；
+- 三种题型**轮流抽取**保证均衡，`--seed` 可复现；可用 `--levels` / `--domains` 收窄范围；
+- `--kinds` 也接受中文：`重音`、`体`、`挖空`；
+- 判分归一化同时忽略组合重音符（输入 `сде́лать` 与 `сделать` 等价）；
+- 需要 `yasno-corpus`（`pip install yasno-corpus`，或把 `yasno-corpus` 仓库与本仓库并排放在同一目录）；没有它时 `--source lexicon` 返回退出码 3；
+- 仓库里有一份 20 题示例：[`examples/sample-lexicon-drill.html`](examples/sample-lexicon-drill.html)（种子 2026）。
+
+词库专项的 TSV 示例（`--source lexicon --seed 2026`）：
+
+```
+id	prompt	cue	answer	features	gloss	source	sentence	kind	answer_display	instruction
+q-0001	Мы ___ контракт с новым партнёром.	подписать · 动词 · 签署（一次）	подписали	动词 / 完成体	签署（一次）	lexicon	Мы подписали контракт с новым партнёром.	cloze	подписали	根据原形和词义，把 ___ 处补成例句里应出现的词形。
+q-0002	передать → ___	передать · 动词 · 转交；传递	передавать	完成体 → 未完成体 / 转交；传递；播送	转交；传递	lexicon	Пожалуйста, передай мне соль.	aspect	передава́ть	写出体对应词（完成体 → 未完成体）。
+q-0004	вокруг	вокруг · 副词 · 周围；四周	2	重音在第 2 个元音「у」	周围；四周	lexicon	Вокруг было тихо.	stress	вокру́г	重音在第几个元音上？输入数字（从左到右数，1 起）。
+```
 
 ## 出题规则（为什么某些词不会被挖）
 
@@ -97,6 +141,8 @@ q-0002	Многие ___ предпочитают жить в больших го
 4. 默认要求该词的高分解析在「词性 + 格 + 数」上一致（`confidence >= 0.15` 的解析共享同一签名），
    否则视为歧义跳过；`--keep-ambiguous` 可关闭；
 5. 词长下限 3 个字符；每句默认只挖 1 个空（`max_per_sentence=1`，库调用可改）。
+
+`--source lexicon` 的专项出题规则见上一节（多音节才出重音题、`ipf/pf + pair` 才出体对应、例句里必须是变格 / 变位词形才出挖空）。
 
 ## 作为库使用
 
@@ -110,6 +156,12 @@ qs = build_questions(
 print(qs[0].prompt, "→", qs[0].word, qs[0].features)
 print(check_answer(qs[0], qs[0].word))   # 忽略大小写、ё/е、多余空格
 html = render(qs, "html", title="我的题组")
+
+# 词库专项练习（需要 yasno_corpus）
+from yasno_drill import build_lexicon_questions
+
+lex_qs = build_lexicon_questions(count=12, seed=7, kinds=("stress", "aspect", "cloze"))
+print(lex_qs[0].kind, lex_qs[0].prompt, "→", lex_qs[0].word, "| 展示:", lex_qs[0].answer_display)
 ```
 
 ## 项目结构
@@ -120,14 +172,17 @@ yasno_drill/
   __main__.py     python -m yasno_drill
   morph.py        形态分析封装：分词、pymorphy3 Token、中文标注、置信度判定
   generator.py    句源（内置 / 语料 / 文本）→ 候选词筛选 → Question 列表
+  lexicon.py      词库专项练习（0.2.0）：重音填空 / 体对应 / 例句挖空（读取 yasno_corpus 的 lexicon.tsv）
   gloss.py        可选中文释义（yasno_reader 词典 → yasno_corpus 术语/专名/外来词/词库）
   render.py       HTML（单文件测验）/ TSV / JSON 渲染
   cli.py          命令行：generate / info
   _paths.py       本地开发时自动把兄弟仓库（yasno-corpus / live-subtitle）加入 sys.path
 examples/
-  sample-drill.html   一份 20 题的示例输出（A2–B1，种子 2024）
+  sample-drill.html           一份 20 题的词形填空示例输出（A2–B1，种子 2024）
+  sample-lexicon-drill.html   一份 20 题的词库专项示例输出（重音 / 体对应 / 例句挖空，种子 2026）
 tests/
   test_drill.py   25 项测试：形态/出题/渲染/CLI 端到端
+  test_lexicon.py 12 项测试：重音 / 体对应 / 例句挖空（合成词条 + 真实词库 + CLI）
 ```
 
 ## 与 Yasno 生态的关系
@@ -136,7 +191,7 @@ tests/
 | --- | --- | --- |
 | [yasnosub](https://github.com/Ningqifeng2026/yasnosub)（Yasno / ясно） | 俄语视频实时字幕（「听」） | 同属 Yasno 家族；无直接依赖 |
 | [yasno-reader](https://github.com/Ningqifeng2026/yasno-reader) | 俄语精读阅读器：变格还原 / 重音 / 中文释义 / 生词本 Anki（「读」） | 提供 `yasno_reader` 词典作为可选释义源 |
-| [yasno-corpus](https://github.com/Ningqifeng2026/yasno-corpus) | 俄汉平行句 / 评测集 / 专名 / 术语 / 外来词 / 带重音详细词库（CC-BY-4.0）（「查」） | 作为可选句源（`--source corpus`）与释义源 |
+| [yasno-corpus](https://github.com/Ningqifeng2026/yasno-corpus) | 俄汉平行句 / 评测集 / 专名 / 术语 / 外来词 / 带重音详细词库（CC-BY-4.0）（「查」） | 作为可选句源（`--source corpus`）、**词库专项题源（`--source lexicon`）**与释义源 |
 | **yasno-drill**（本项目） | 从句子生成词形填空（「练」） | 只读取上面三者（均可选），不需要它们也能独立运行 |
 
 ## 数据与许可
@@ -151,7 +206,11 @@ tests/
 - 形态分析只看词本身，**不做句法消歧**：`мыла`（мыло 属格 / мыть 过去时）这类词默认跳过，不要指望它总能选对；
 - 语料句子质量取决于来源；`yasno-corpus` 的句子带四级难度与领域标注，内置句只有 16 句；
 - 中文释义是可选增强：未安装 `yasno_reader` / `yasno_corpus` 时题面只显示原形与词性；
-- 切句是简单的 `.!?…` 规则，处理不了引号内句号等复杂情况。
+- 切句是简单的 `.!?…` 规则，处理不了引号内句号等复杂情况；
+- 词库专项（`--source lexicon`）必须能读到 `yasno-corpus` 的 `lexicon.tsv`，否则退出码 3；
+- 重音题用「第几个元音」作答（文本输入不好直接打组合重音符），反馈里给出带重音的标准词形；
+- 例句挖空依赖 `pymorphy3` 还原词形：认不出变格 / 变位对应关系的词条不会出挖空题；固定搭配不出挖空（例句里就是原形）；
+- 词库的 C1 / C2 条目较少（C1 18 · C2 6），想练高级词请加 `--levels B2,C1,C2` 或在 `yasno-corpus` 里继续扩词库。
 
 ## 参与
 
