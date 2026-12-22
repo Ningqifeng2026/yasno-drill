@@ -1,0 +1,29 @@
+* text=auto eol=lf
+
+*.py    text eol=lf
+*.md    text eol=lf
+*.txt   text eol=lf
+*.tsv   text eol=lf
+*.json  text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.toml  text eol=lf
+*.cff   text eol=lf
+*.cfg   text eol=lf
+*.ini   text eol=lf
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+*.sh    text eol=lf
+.gitignore      text eol=lf
+.gitattributes  text eol=lf
+LICENSE         text eol=lf
+
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.zip   binary
+*.sqlite binary
+
+# 示例 HTML 题组是构建产物，不计入语言统计
+examples/*.html linguist-generated=true linguist-documentation=true

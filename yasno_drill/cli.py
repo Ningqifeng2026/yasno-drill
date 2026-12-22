@@ -1,0 +1,245 @@
+# -*- coding: utf-8 -*-
+"""命令行入口：`python -m yasno_drill generate ...` / `info`。
+
+示例::
+
+    python -m yasno_drill generate                                  # 自动选来源，输出 drill.html
+    python -m yasno_drill generate --source builtin --count 10 --seed 7 --out demo.html
+    python -m yasno_drill generate --source corpus --levels A2,B1 --count 30 --format tsv --out drills.tsv
+    python -m yasno_drill generate --source text --file book.txt --only nouns,verbs --out drills.json
+    python -m yasno_drill info
+
+退出码：0 成功；2 参数/文件错误；3 没有生成任何题目（来源里没有可出题的词）。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from typing import List, Optional, Sequence
+
+from . import __version__
+from .generator import (
+    DEFAULT_POS,
+    SAMPLE_SENTENCES,
+    build_questions,
+    sentences_from_corpus,
+    sentences_from_text,
+)
+from .gloss import gloss_sources
+from .morph import get_morph
+from .render import render
+
+ONLY_ALIASES = {
+    "noun": "NOUN", "nouns": "NOUN", "名词": "NOUN",
+    "adj": "ADJF", "adjective": "ADJF", "adjectives": "ADJF", "形容词": "ADJF",
+    "verb": "VERB", "verbs": "VERB", "动词": "VERB",
+}
+FORMATS = ("html", "tsv", "json")
+
+
+def _parse_only(only: Optional[str]) -> List[str]:
+    if not only:
+        return list(DEFAULT_POS)
+    out: List[str] = []
+    for part in only.replace("，", ",").split(","):
+        key = part.strip().casefold()
+        if not key:
+            continue
+        if key not in ONLY_ALIASES:
+            raise ValueError("未知的词性: %r（可选：nouns, adjectives, verbs）" % part.strip())
+        pos = ONLY_ALIASES[key]
+        if pos not in out:
+            out.append(pos)
+    return out or list(DEFAULT_POS)
+
+
+def _parse_levels(levels: Optional[str]) -> Optional[List[str]]:
+    if not levels:
+        return None
+    items = [x.strip().upper() for x in levels.replace("，", ",").split(",") if x.strip()]
+    return items or None
+
+
+def _guess_format(out: str, fmt: Optional[str]) -> str:
+    if fmt:
+        f = fmt.lower().lstrip(".")
+        if f not in FORMATS:
+            raise ValueError("不支持的输出格式: %r（可选：%s）" % (fmt, " / ".join(FORMATS)))
+        return f
+    ext = os.path.splitext(out)[1].lower().lstrip(".")
+    if ext in FORMATS:
+        return ext
+    if ext == "htm":
+        return "html"
+    if ext in ("jsonl",):
+        return "json"
+    return "html"
+
+
+def _load_sentences(source: str, file_path: Optional[str], levels: Optional[List[str]]):
+    if source == "builtin":
+        rows = SAMPLE_SENTENCES
+        if levels:
+            rows = [r for r in rows if r.get("level", "").upper() in levels]
+        return rows, "builtin"
+    if source == "corpus":
+        rows = sentences_from_corpus(levels=levels)
+        if not rows and not levels:
+            return [], "corpus"
+        return rows, "corpus"
+    if source == "text":
+        if not file_path:
+            raise ValueError("--source text 需要同时给 --file 指定文本文件")
+        if not os.path.isfile(file_path):
+            raise ValueError("找不到文件: %s" % file_path)
+        with open(file_path, "r", encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+        rows = sentences_from_text(text, prefix="t")
+        if levels:
+            rows = [r for r in rows if r.get("level", "").upper() in levels]
+        return rows, "text"
+    if source == "auto":
+        rows = sentences_from_corpus(levels=levels)
+        if rows:
+            return rows, "corpus"
+        rows = SAMPLE_SENTENCES
+        if levels:
+            rows = [r for r in rows if r.get("level", "").upper() in levels]
+        return rows, "builtin"
+    raise ValueError("未知来源: %r（可选：auto / builtin / corpus / text）" % source)
+
+
+def cmd_generate(args) -> int:
+    try:
+        pos = _parse_only(args.only)
+        levels = _parse_levels(args.levels)
+        fmt = _guess_format(args.out, args.format)
+        sentences, used_source = _load_sentences(args.source, args.file, levels)
+    except ValueError as exc:
+        print("参数错误：" + str(exc), file=sys.stderr)
+        return 2
+
+    if not sentences:
+        print(
+            "没有可用句子（来源 %s%s）。"
+            "提示：--source corpus 需要先安装 yasno-corpus；或改用 --source builtin / --source text --file xxx.txt。"
+            % (used_source, ("，levels=" + ",".join(levels)) if levels else ""),
+            file=sys.stderr,
+        )
+        return 3
+
+    try:
+        questions = build_questions(
+            sentences,
+            count=args.count,
+            seed=args.seed,
+            pos=pos,
+            gloss=not args.no_gloss,
+            skip_ambiguous=not args.keep_ambiguous,
+        )
+    except RuntimeError as exc:  # pymorphy3 缺失
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    if not questions:
+        print("这些句子里没有找到可出题的词（试试换来源或 --only）。", file=sys.stderr)
+        return 3
+
+    text = render(questions, fmt, title=args.title)
+    try:
+        parent = os.path.dirname(os.path.abspath(args.out))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    except OSError as exc:
+        print("写入失败：%s" % exc, file=sys.stderr)
+        return 2
+
+    print(
+        "已生成 %d 道题（来源：%s，词性：%s，格式：%s）→ %s"
+        % (len(questions), used_source, ",".join(pos), fmt, os.path.abspath(args.out))
+    )
+    return 0
+
+
+def cmd_info(args) -> int:
+    morph_ok = True
+    try:
+        get_morph()
+    except Exception:
+        morph_ok = False
+    try:
+        corpus_sentences = len(sentences_from_corpus())
+    except Exception:
+        corpus_sentences = 0
+    info = {
+        "name": "yasno-drill",
+        "version": __version__,
+        "pymorphy3": morph_ok,
+        "builtin_sentences": len(SAMPLE_SENTENCES),
+        "corpus_sentences": corpus_sentences,
+        "gloss_sources": gloss_sources(),
+    }
+    if args.json:
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+    else:
+        print("yasno-drill %s" % info["version"])
+        print("  pymorphy3        : %s" % ("可用" if morph_ok else "不可用（pip install pymorphy3 pymorphy3-dicts-ru）"))
+        print("  内置示范句       : %d" % info["builtin_sentences"])
+        print("  yasno_corpus 句子: %d" % info["corpus_sentences"])
+        gs = info["gloss_sources"]
+        print("  中文释义来源     : yasno_reader=%s, yasno_corpus=%s" % (gs["yasno_reader"], gs["yasno_corpus"]))
+        print("  提示：没有任何释义来源也能出题，只是少了中文提示。")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog="python -m yasno_drill",
+        description="Yasno Drill — 生成俄语词形填空练习题（离线 HTML 测验 / TSV / JSON）",
+    )
+    ap.add_argument("--version", action="version", version="yasno-drill " + __version__)
+    sub = ap.add_subparsers(dest="command")
+
+    g = sub.add_parser("generate", help="生成练习题（默认输出 drill.html）")
+    g.add_argument("--source", default="auto", choices=("auto", "builtin", "corpus", "text"),
+                   help="句子来源：auto（优先 yasno_corpus，否则内置）/ builtin / corpus / text（默认 auto）")
+    g.add_argument("--file", default=None, help="--source text 时的文本文件（UTF-8）")
+    g.add_argument("--levels", default=None, help="只看某些难度，逗号分隔，如 A2,B1（仅 builtin / corpus）")
+    g.add_argument("--only", default=None, help="出题词性，逗号分隔：nouns, adjectives, verbs（默认三者都出）")
+    g.add_argument("--count", type=int, default=20, help="最多生成多少道题（默认 20）")
+    g.add_argument("--seed", type=int, default=None, help="随机种子（便于复现同一套题）")
+    g.add_argument("--out", default="drill.html", help="输出文件（默认 drill.html；扩展名决定格式）")
+    g.add_argument("--format", default=None, help="输出格式：html / tsv / json（默认按 --out 扩展名推断）")
+    g.add_argument("--title", default="Yasno Drill · 俄语词形填空", help="HTML 标题")
+    g.add_argument("--no-gloss", action="store_true", help="不在题面提示中文释义")
+    g.add_argument("--keep-ambiguous", action="store_true", help="保留有歧义的词形（默认跳过）")
+    g.set_defaults(func=cmd_generate)
+
+    i = sub.add_parser("info", help="显示版本与可用依赖")
+    i.add_argument("--json", action="store_true", help="输出 JSON")
+    i.set_defaults(func=cmd_info)
+
+    return ap
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+        except Exception:
+            pass
+    ap = build_parser()
+    args = ap.parse_args(list(argv) if argv is not None else None)
+    if not getattr(args, "command", None):
+        ap.print_help()
+        return 0
+    return int(args.func(args) or 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

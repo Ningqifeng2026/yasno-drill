@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yasno Drill · 示例题组（A2–B1）</title>
+<style>
+  :root { --bg: #f6f7fb; --card: #ffffff; --ink: #1d2433; --muted: #6b7385;
+          --line: #e3e7f0; --accent: #2f6feb; --ok: #17864a; --bad: #c0392b; --soft: #eef3ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 14px 48px; background: var(--bg); color: var(--ink);
+         font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; font-weight: 700; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+          padding: 20px 20px 18px; box-shadow: 0 1px 2px rgba(20,30,60,.04); }
+  .top { display: flex; justify-content: space-between; align-items: center;
+         color: var(--muted); font-size: 13px; margin-bottom: 14px; gap: 10px; flex-wrap: wrap; }
+  .bar { height: 6px; background: var(--line); border-radius: 99px; overflow: hidden; flex: 1; min-width: 120px; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s; }
+  .prompt { font-size: 24px; line-height: 1.55; margin: 6px 0 10px; word-break: break-word; }
+  .prompt .blank { display: inline-block; min-width: 3em; border-bottom: 2px solid var(--accent);
+                   color: var(--accent); text-align: center; font-weight: 700; }
+  .cue { display: inline-block; background: var(--soft); color: #24407a; border-radius: 8px;
+         padding: 4px 10px; font-size: 14px; margin-bottom: 14px; }
+  .meta { color: var(--muted); font-size: 12px; margin-left: 8px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+  input[type=text] { flex: 1; min-width: 180px; font-size: 20px; padding: 10px 12px; border-radius: 10px;
+                     border: 1.5px solid var(--line); outline: none; font-family: inherit; }
+  input[type=text]:focus { border-color: var(--accent); }
+  button { font-size: 15px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line);
+           background: #fff; color: var(--ink); cursor: pointer; font-family: inherit; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:hover { filter: brightness(.97); }
+  button:disabled { opacity: .45; cursor: default; }
+  .fb { margin-top: 14px; border-radius: 10px; padding: 12px 14px; display: none; font-size: 15px; line-height: 1.6; }
+  .fb.ok { display: block; background: #eaf7ef; border: 1px solid #bfe6cd; color: #125c38; }
+  .fb.bad { display: block; background: #fdeeee; border: 1px solid #f3c6c1; color: #8e2a20; }
+  .fb b.ans { font-size: 20px; }
+  .fb .feat { color: var(--muted); }
+  .fb .full { margin-top: 6px; }
+  .fb .zh { color: var(--muted); font-size: 14px; }
+  .summary { display: none; }
+  .summary h2 { font-size: 22px; margin: 4px 0 8px; }
+  .summary .score { font-size: 40px; font-weight: 800; color: var(--accent); }
+  .summary ul { padding-left: 18px; color: var(--muted); font-size: 14px; }
+  .foot { color: var(--muted); font-size: 12px; margin-top: 14px; text-align: center; }
+  kbd { background: #fff; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px;
+        padding: 1px 6px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Yasno Drill · 俄语词形填空</h1>
+  <div class="sub">看句子把括号里的词变成正确的格 / 数 / 时态形式。按 <kbd>Enter</kbd> 检查，再按 <kbd>Enter</kbd> 下一题。</div>
+
+  <div class="card" id="quiz">
+    <div class="top">
+      <span id="counter">第 1 / 1 题</span>
+      <span class="bar"><i id="progress"></i></span>
+      <span id="score">✓ 0</span>
+    </div>
+    <div class="prompt" id="prompt"></div>
+    <div>
+      <span class="cue" id="cue"></span>
+      <span class="meta" id="meta"></span>
+    </div>
+    <div class="row">
+      <input type="text" id="answer" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入正确形式…">
+      <button class="primary" id="checkBtn">检查</button>
+      <button id="showBtn">看答案</button>
+      <button id="nextBtn" style="display:none">下一题</button>
+    </div>
+    <div class="fb" id="fb"></div>
+  </div>
+
+  <div class="card summary" id="summary">
+    <h2>完成！</h2>
+    <div class="score" id="finalScore"></div>
+    <div id="finalText" class="sub" style="margin:6px 0 10px"></div>
+    <ul>
+      <li>答错的题建议抄到生词本，隔天再做一遍。</li>
+      <li>想练更多题：回到命令行重新生成（可换 <code>--seed</code> / <code>--levels</code>）。</li>
+    </ul>
+    <div class="row">
+      <button class="primary" id="restartBtn">重新开始</button>
+    </div>
+  </div>
+
+  <div class="foot">Yasno Drill · 离线单文件 · 题目数据只保存在本页面</div>
+</div>
+
+<script>
+(function () {
+  var QUESTIONS = [{"id": "q-0001", "sentence": "Он живёт на пятом этаже, а лифт в доме не работает.", "prompt": "Он живёт на ___ этаже, а лифт в доме не работает.", "word": "пятом", "lemma": "пятый", "pos": "ADJF", "pos_zh": "形容词", "features": ["前置格", "单数", "阳性"], "gloss": "", "source": "sn-0091", "level": "B1", "domain": "daily", "zh": "他住在五楼，可楼里的电梯坏了。", "cue": "пятый · 形容词", "answer": "пятом"}, {"id": "q-0002", "sentence": "Моя сестра любит собирать пазлы и разгадывать кроссворды.", "prompt": "Моя сестра ___ собирать пазлы и разгадывать кроссворды.", "word": "любит", "lemma": "любить", "pos": "VERB", "pos_zh": "动词", "features": ["现在时", "第三人称", "单数"], "gloss": "爱；喜欢", "source": "sn-0103", "level": "B1", "domain": "daily", "zh": "我妹妹喜欢拼图和解填字游戏。", "cue": "любить · 动词 · 爱；喜欢", "answer": "любит"}, {"id": "q-0003", "sentence": "Она купила в подарок матрёшку и открытки с видами Москвы.", "prompt": "Она ___ в подарок матрёшку и открытки с видами Москвы.", "word": "купила", "lemma": "купить", "pos": "VERB", "pos_zh": "动词", "features": ["过去时", "阴性", "单数"], "gloss": "买到", "source": "sn-0129", "level": "A2", "domain": "travel", "zh": "她买了套娃和莫斯科风景明信片作礼物。", "cue": "купить · 动词 · 买到", "answer": "купила"}, {"id": "q-0004", "sentence": "Городская администрация объявила о ремонте центральных улиц.", "prompt": "___ администрация объявила о ремонте центральных улиц.", "word": "Городская", "lemma": "городской", "pos": "ADJF", "pos_zh": "形容词", "features": ["主格", "单数", "阴性"], "gloss": "", "source": "sn-0257", "level": "B1", "domain": "news", "zh": "市政府宣布对中心街道进行维修。", "cue": "городской · 形容词", "answer": "Городская"}, {"id": "q-0005", "sentence": "Дети уже легли спать, не шуми, пожалуйста.", "prompt": "Дети уже ___ спать, не шуми, пожалуйста.", "word": "легли", "lemma": "лечь", "pos": "VERB", "pos_zh": "动词", "features": ["过去时", "复数"], "gloss": "", "source": "sn-0080", "level": "A2", "domain": "daily", "zh": "孩子们已经睡了，请别吵。", "cue": "лечь · 动词", "answer": "легли"}, {"id": "q-0006", "sentence": "В аэропорту нужно пройти регистрацию и сдать багаж.", "prompt": "В аэропорту нужно пройти ___ и сдать багаж.", "word": "регистрацию", "lemma": "регистрация", "pos": "NOUN", "pos_zh": "名词", "features": ["宾格", "单数", "阴性"], "gloss": "", "source": "sn-0126", "level": "A2", "domain": "travel", "zh": "在机场要办理登机手续并托运行李。", "cue": "регистрация · 名词", "answer": "регистрацию"}, {"id": "q-0007", "sentence": "В китайском языке нет грамматического рода, а в русском есть.", "prompt": "В ___ языке нет грамматического рода, а в русском есть.", "word": "китайском", "lemma": "китайский", "pos": "ADJF", "pos_zh": "形容词", "features": ["前置格", "单数", "阳性"], "gloss": "中国的；汉语的", "source": "sn-0189", "level": "B1", "domain": "language", "zh": "汉语没有语法性，俄语有。", "cue": "китайский · 形容词 · 中国的；汉语的", "answer": "китайском"}, {"id": "q-0008", "sentence": "Выставка современного искусства будет работать до конца месяца.", "prompt": "Выставка современного ___ будет работать до конца месяца.", "word": "искусства", "lemma": "искусство", "pos": "NOUN", "pos_zh": "名词", "features": ["属格", "单数", "中性"], "gloss": "艺术", "source": "sn-0267", "level": "A2", "domain": "news", "zh": "现代艺术展将开放到月底。", "cue": "искусство · 名词 · 艺术", "answer": "искусства"}, {"id": "q-0009", "sentence": "Приложение перестало запускаться после обновления системы.", "prompt": "Приложение ___ запускаться после обновления системы.", "word": "перестало", "lemma": "перестать", "pos": "VERB", "pos_zh": "动词", "features": ["过去时", "中性", "单数"], "gloss": "", "source": "sn-0164", "level": "B1", "domain": "tech", "zh": "系统更新后，这个应用程序就启动不了了。", "cue": "перестать · 动词", "answer": "перестало"}, {"id": "q-0010", "sentence": "Ночью в поезде довольно шумно, я почти не спал.", "prompt": "Ночью в ___ довольно шумно, я почти не спал.", "word": "поезде", "lemma": "поезд", "pos": "NOUN", "pos_zh": "名词", "features": ["前置格", "单数", "阳性"], "gloss": "火车", "source": "sn-0125", "level": "B1", "domain": "travel", "zh": "火车上夜里挺吵的，我几乎没睡。", "cue": "поезд · 名词 · 火车", "answer": "поезде"}, {"id": "q-0011", "sentence": "Компания открывает филиал в новом городе и набирает сотрудников.", "prompt": "Компания открывает филиал в новом городе и ___ сотрудников.", "word": "набирает", "lemma": "набирать", "pos": "VERB", "pos_zh": "动词", "features": ["现在时", "第三人称", "单数"], "gloss": "", "source": "sn-0148", "level": "B1", "domain": "business", "zh": "公司在新城市开设分公司，正在招人。", "cue": "набирать · 动词", "answer": "набирает"}, {"id": "q-0012", "sentence": "Мне нравится, как автор описывает зимний пейзаж.", "prompt": "Мне ___, как автор описывает зимний пейзаж.", "word": "нравится", "lemma": "нравиться", "pos": "VERB", "pos_zh": "动词", "features": ["现在时", "第三人称", "单数"], "gloss": "", "source": "sn-0271", "level": "B1", "domain": "literature", "zh": "我喜欢作者描写冬日景色的方式。", "cue": "нравиться · 动词", "answer": "нравится"}, {"id": "q-0013", "sentence": "Этот формат не поддерживается, попробуйте сохранить файл в другом.", "prompt": "Этот формат не ___, попробуйте сохранить файл в другом.", "word": "поддерживается", "lemma": "поддерживаться", "pos": "VERB", "pos_zh": "动词", "features": ["现在时", "第三人称", "单数"], "gloss": "", "source": "sn-0178", "level": "B1", "domain": "tech", "zh": "不支持这种格式，请换一种格式保存文件。", "cue": "поддерживаться · 动词", "answer": "поддерживается"}, {"id": "q-0014", "sentence": "В этом городе много интересных музеев и старых храмов.", "prompt": "В этом городе много ___ музеев и старых храмов.", "word": "интересных", "lemma": "интересный", "pos": "ADJF", "pos_zh": "形容词", "features": ["属格", "复数"], "gloss": "有趣的", "source": "sn-0121", "level": "A2", "domain": "travel", "zh": "这座城市有许多有趣的博物馆和古老的教堂。", "cue": "интересный · 形容词 · 有趣的", "answer": "интересных"}, {"id": "q-0015", "sentence": "Преподаватель объяснил студентам новую тему на примерах.", "prompt": "Преподаватель объяснил студентам новую тему на ___.", "word": "примерах", "lemma": "пример", "pos": "NOUN", "pos_zh": "名词", "features": ["前置格", "复数"], "gloss": "例子", "source": "sn-0208", "level": "B1", "domain": "education", "zh": "老师用例子给学生讲解了新课题。", "cue": "пример · 名词 · 例子", "answer": "примерах"}, {"id": "q-0016", "sentence": "Я нашёл эту статью в интернете и решил поделиться ею с коллегами.", "prompt": "Я нашёл эту статью в интернете и ___ поделиться ею с коллегами.", "word": "решил", "lemma": "решить", "pos": "VERB", "pos_zh": "动词", "features": ["过去时", "阳性", "单数"], "gloss": "", "source": "sn-0059", "level": "B1", "domain": "tech", "zh": "我在网上看到这篇文章，决定分享给同事们。", "cue": "решить · 动词", "answer": "решил"}, {"id": "q-0017", "sentence": "Многие русские слова пишутся не так, как произносятся.", "prompt": "Многие русские слова ___ не так, как произносятся.", "word": "пишутся", "lemma": "писаться", "pos": "VERB", "pos_zh": "动词", "features": ["现在时", "第三人称", "复数"], "gloss": "", "source": "sn-0184", "level": "B1", "domain": "language", "zh": "许多俄语单词的写法和读音不一样。", "cue": "писаться · 动词", "answer": "пишутся"}, {"id": "q-0018", "sentence": "В прошлом месяце мы переехали в новую квартиру.", "prompt": "В прошлом месяце мы ___ в новую квартиру.", "word": "переехали", "lemma": "переехать", "pos": "VERB", "pos_zh": "动词", "features": ["过去时", "复数"], "gloss": "", "source": "sn-0062", "level": "A2", "domain": "daily", "zh": "上个月我们搬进了新公寓。", "cue": "переехать · 动词", "answer": "переехали"}, {"id": "q-0019", "sentence": "Мы посадили на даче яблони и чёрную смородину.", "prompt": "Мы посадили на даче яблони и чёрную ___.", "word": "смородину", "lemma": "смородина", "pos": "NOUN", "pos_zh": "名词", "features": ["宾格", "单数", "阴性"], "gloss": "", "source": "sn-0077", "level": "B1", "domain": "daily", "zh": "我们在乡间别墅种了苹果树和黑加仑。", "cue": "смородина · 名词", "answer": "смородину"}, {"id": "q-0020", "sentence": "Экскурсия по городу длится три часа и стоит тысячу рублей.", "prompt": "Экскурсия по ___ длится три часа и стоит тысячу рублей.", "word": "городу", "lemma": "город", "pos": "NOUN", "pos_zh": "名词", "features": ["与格", "单数", "阳性"], "gloss": "城市", "source": "sn-0116", "level": "B1", "domain": "travel", "zh": "城市观光游历时三小时，收费一千卢布。", "cue": "город · 名词 · 城市", "answer": "городу"}];
+  var state = { order: [], idx: 0, ok: 0, bad: 0, answered: false, wrong: [] };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var promptEl = $("prompt"), cueEl = $("cue"), metaEl = $("meta"), fbEl = $("fb");
+  var inputEl = $("answer"), checkBtn = $("checkBtn"), showBtn = $("showBtn"), nextBtn = $("nextBtn");
+  var counterEl = $("counter"), progressEl = $("progress"), scoreEl = $("score");
+  var quizEl = $("quiz"), summaryEl = $("summary");
+
+  function norm(s) {
+    return (s || "").trim().toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ");
+  }
+
+  function shuffle(arr) {
+    var a = arr.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function renderPrompt(q) {
+    promptEl.textContent = "";
+    var parts = q.prompt.split("___");
+    parts.forEach(function (part, i) {
+      promptEl.appendChild(document.createTextNode(part));
+      if (i < parts.length - 1) {
+        var sp = document.createElement("span");
+        sp.className = "blank";
+        sp.textContent = "____";
+        promptEl.appendChild(sp);
+      }
+    });
+  }
+
+  function showQuestion() {
+    var q = QUESTIONS[state.order[state.idx]];
+    state.answered = false;
+    fbEl.className = "fb";
+    fbEl.textContent = "";
+    renderPrompt(q);
+    cueEl.textContent = q.cue || (q.lemma + " · " + q.pos_zh);
+    var meta = [];
+    if (q.level) meta.push(q.level);
+    if (q.domain) meta.push(q.domain);
+    if (q.source) meta.push(q.source);
+    metaEl.textContent = meta.length ? "· " + meta.join(" · ") : "";
+    inputEl.value = "";
+    inputEl.disabled = false;
+    checkBtn.disabled = false;
+    showBtn.disabled = false;
+    nextBtn.style.display = "none";
+    checkBtn.style.display = "";
+    showBtn.style.display = "";
+    counterEl.textContent = "第 " + (state.idx + 1) + " / " + state.order.length + " 题";
+    progressEl.style.width = (state.order.length ? (state.idx / state.order.length * 100) : 0) + "%";
+    scoreEl.textContent = "✓ " + state.ok;
+    inputEl.focus();
+  }
+
+  function reveal(q, correct, userAnswer) {
+    state.answered = true;
+    fbEl.textContent = "";
+    fbEl.className = "fb " + (correct ? "ok" : "bad");
+
+    var head = document.createElement("div");
+    if (correct) {
+      head.textContent = "✓ 正确！";
+    } else {
+      head.textContent = userAnswer === null ? "答案：" : "✗ 不对，正确答案是：";
+    }
+    fbEl.appendChild(head);
+
+    var ans = document.createElement("div");
+    var b = document.createElement("b");
+    b.className = "ans";
+    b.textContent = q.answer;
+    ans.appendChild(b);
+    if (q.features && q.features.length) {
+      var feat = document.createElement("span");
+      feat.className = "feat";
+      feat.textContent = "　" + q.features.join(" · ");
+      ans.appendChild(feat);
+    }
+    fbEl.appendChild(ans);
+
+    var full = document.createElement("div");
+    full.className = "full";
+    full.textContent = "原句：" + q.sentence;
+    fbEl.appendChild(full);
+
+    if (q.zh) {
+      var zh = document.createElement("div");
+      zh.className = "zh";
+      zh.textContent = q.zh;
+      fbEl.appendChild(zh);
+    }
+    if (q.gloss) {
+      var gl = document.createElement("div");
+      gl.className = "zh";
+      gl.textContent = "提示词义：" + q.gloss;
+      fbEl.appendChild(gl);
+    }
+
+    inputEl.disabled = true;
+    checkBtn.disabled = true;
+    checkBtn.style.display = "none";
+    showBtn.style.display = "none";
+    nextBtn.style.display = "";
+    nextBtn.focus();
+  }
+
+  function check() {
+    if (state.answered) { return; }
+    var q = QUESTIONS[state.order[state.idx]];
+    var user = inputEl.value;
+    var correct = norm(user) === norm(q.answer);
+    if (correct) { state.ok += 1; } else { state.bad += 1; state.wrong.push(q); }
+    reveal(q, correct, user);
+  }
+
+  function showAnswer() {
+    if (state.answered) { return; }
+    var q = QUESTIONS[state.order[state.idx]];
+    state.bad += 1;
+    state.wrong.push(q);
+    reveal(q, false, null);
+  }
+
+  function next() {
+    if (state.idx + 1 >= state.order.length) { finish(); return; }
+    state.idx += 1;
+    showQuestion();
+  }
+
+  function finish() {
+    quizEl.style.display = "none";
+    summaryEl.style.display = "block";
+    var total = state.order.length;
+    var pct = total ? Math.round(state.ok / total * 100) : 0;
+    $("finalScore").textContent = state.ok + " / " + total + "  （" + pct + "%）";
+    var extra = state.wrong.length ? "答错 " + state.wrong.length + " 题，其中：" + state.wrong.slice(0, 8).map(function (q) { return q.lemma + "→" + q.answer; }).join("、") + (state.wrong.length > 8 ? " …" : "") : "全部答对，太棒了！";
+    $("finalText").textContent = extra;
+  }
+
+  function start() {
+    var order = [];
+    for (var i = 0; i < QUESTIONS.length; i++) { order.push(i); }
+    state = { order: shuffle(order), idx: 0, ok: 0, bad: 0, answered: false, wrong: [] };
+    quizEl.style.display = "block";
+    summaryEl.style.display = "none";
+    if (!QUESTIONS.length) {
+      promptEl.textContent = "（没有题目：请重新生成）";
+      return;
+    }
+    showQuestion();
+  }
+
+  checkBtn.addEventListener("click", check);
+  showBtn.addEventListener("click", showAnswer);
+  nextBtn.addEventListener("click", next);
+  $("restartBtn").addEventListener("click", start);
+  inputEl.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); if (state.answered) { next(); } else { check(); } }
+  });
+  nextBtn.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); next(); }
+  });
+
+  start();
+})();
+</script>
+</body>
+</html>
