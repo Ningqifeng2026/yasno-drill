@@ -2,6 +2,26 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.4.0] — 2026-12-22
+
+生词本联动：`--words FILE` / `words=` 只出指定原形的题（给 `yasno-reader` 生词本出的专项练习用）。
+
+### Added
+
+- `lexicon.lexicon_pool(..., words=None)` 与 `build_lexicon_questions(..., words=None)`：
+  只保留 `ru`（ё→е、大小写归一后）在词表里的词条；`words` 为空 / 为 `None` 时不出题 / 不过滤。
+- CLI `--words FILE`（仅 `--source lexicon`）：读「生词表」文件 —— 每行一个词，或带表头的 TSV
+  （取 `ru` / `lemma` / `word` / `form` 列，如 `yasno-reader wordbook export --format words` 或 `--format json` 导出的词表）；
+  忽略空行与 `#` 注释；第一列带空格时取第一个词。文件读不了或空 → 退出码 2；词表里没有匹配到词库词条 → 退出码 3 并给出提示。
+  `yasno_drill.cli.read_words_file(path)` 为解析函数。
+- `tests/test_lexicon.py`：`test_words_filter_and_read_words_file`（词表过滤 / 大小写 / ё→е / 空词表 / 词表文件三种写法）、
+  `test_cli_lexicon_words_file`（CLI 端到端 + 错误退出码）。总测试数 39 → 41。
+
+### Changed
+
+- `yasno-reader` 0.3.0 的生词本（`~/.yasno_reader/wordbook.json`）可以直接出题：
+  `python -m yasno_reader wordbook drill -o drill.html`（等价于 `wordbook drill --kinds decl,comp,short --count 20`）。
+
 ## [0.3.0] — 2026-12-22
 
 词库专项新增三类**形态题**：名词变格、形容词比较级、形容词短尾；`Question` 支持等价答案（`accepted`）。

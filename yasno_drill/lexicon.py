@@ -651,18 +651,25 @@ def lexicon_pool(
     rows: Optional[Sequence[Dict[str, str]]] = None,
     levels: Optional[Iterable[str]] = None,
     domains: Optional[Iterable[str]] = None,
+    words: Optional[Iterable[str]] = None,
 ) -> Dict[str, List[Question]]:
-    """按题型构造候选题目池（未抽样；题目 id 为占位符，由 `build_lexicon_questions` 重编号）。"""
+    """按题型构造候选题目池（未抽样；题目 id 为占位符，由 `build_lexicon_questions` 重编号）。
+
+    ``words``（0.4.0）：只出这些原形的题（「生词本 → 练习」联动用；按 ё→е、大小写归一后比对 ru）。
+    """
     wanted = parse_kinds(kinds)
     all_rows = [dict(r) for r in rows] if rows is not None else lexicon_rows()
     by_ru = {_fold(r.get("ru", "")): r for r in all_rows if (r.get("ru") or "").strip()}
     lv = {str(x).strip().upper() for x in levels} if levels else None
     dm = {str(x).strip().lower() for x in domains} if domains else None
+    wd = {_fold(w) for w in words if _fold(w)} if words else None
     pools: Dict[str, List[Question]] = {k: [] for k in wanted}
     for r in all_rows:
         if lv and (r.get("level") or "").strip().upper() not in lv:
             continue
         if dm and (r.get("domain") or "").strip().lower() not in dm:
+            continue
+        if wd is not None and _fold(r.get("ru", "")) not in wd:
             continue
         for k in wanted:
             if k == "decl":
@@ -684,12 +691,16 @@ def build_lexicon_questions(
     levels: Optional[Iterable[str]] = None,
     domains: Optional[Iterable[str]] = None,
     rows: Optional[Sequence[Dict[str, str]]] = None,
+    words: Optional[Iterable[str]] = None,
 ) -> List[Question]:
-    """从词库生成至多 `count` 道专项练习：各题型轮流抽取以求均衡，`seed` 可复现。"""
+    """从词库生成至多 `count` 道专项练习：各题型轮流抽取以求均衡，`seed` 可复现。
+
+    ``words``（0.4.0）：只出这些原形的题（「生词本 → 练习」联动用）。
+    """
     if count <= 0:
         return []
     wanted = parse_kinds(kinds)
-    pools = lexicon_pool(wanted, rows=rows, levels=levels, domains=domains)
+    pools = lexicon_pool(wanted, rows=rows, levels=levels, domains=domains, words=words)
     rng = random.Random(seed)
     queues: List[List[Question]] = []
     for k in wanted:

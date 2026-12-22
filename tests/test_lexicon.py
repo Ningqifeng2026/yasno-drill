@@ -330,3 +330,53 @@ def test_cli_info_reports_lexicon(capsys):
     assert cli_main(["info"]) == 0
     out = capsys.readouterr().out
     assert "yasno_corpus 词库" in out and "重音填空" in out
+
+
+# ---------------------------------------------------------------- 0.4.0：生词表（--words）联动
+
+def test_words_filter_and_read_words_file(tmp_path):
+    from yasno_drill.cli import read_words_file
+    from yasno_drill.lexicon import build_lexicon_questions, lexicon_pool
+
+    rows = [MILK, DO, MADE, BREAD, BEAUTIFUL]
+    pools = lexicon_pool(rows=rows, words=["молоко", "красивый"])
+    assert pools["stress"] and all(q.lemma in ("молоко", "красивый") for q in pools["stress"])
+    assert all(q.lemma in ("молоко", "красивый") for k in LEX_KINDS for q in pools[k])
+    # 大小写 / ё→е 归一生效
+    qs = build_lexicon_questions(count=10, seed=1, rows=rows, words=["МОЛОКО"])
+    assert qs and all(q.lemma == "молоко" for q in qs)
+    # 词表里没有匹配 → 空
+    assert build_lexicon_questions(count=10, seed=1, rows=rows, words=["нет такого"]) == []
+    # 词表文件：每行一个（可以带注释 / 空行）
+    p = tmp_path / "w.txt"
+    p.write_text("молоко\n# 注释\n\nкрасивый\n", encoding="utf-8")
+    assert read_words_file(str(p)) == ["молоко", "красивый"]
+    # 带表头的 TSV：取 ru / lemma / word 列
+    p2 = tmp_path / "w.tsv"
+    p2.write_text("ru\tzh\nмолоко\t牛奶\nкрасивый\t美丽的\n", encoding="utf-8")
+    assert read_words_file(str(p2)) == ["молоко", "красивый"]
+    p3 = tmp_path / "w3.tsv"
+    p3.write_text("lemma\taccented\nхлеб\tхлеб\n", encoding="utf-8")
+    assert read_words_file(str(p3)) == ["хлеб"]
+    # 第一列带空格时取第一个词
+    p4 = tmp_path / "w4.txt"
+    p4.write_text("красивый (美丽的)\n", encoding="utf-8")
+    assert read_words_file(str(p4)) == ["красивый"]
+
+
+def test_cli_lexicon_words_file(tmp_path):
+    words = tmp_path / "words.txt"
+    words.write_text("красивый\nмолоко\n", encoding="utf-8")
+    out = tmp_path / "q.json"
+    rc = cli_main(["generate", "--source", "lexicon", "--words", str(words), "--count", "8",
+                   "--seed", "3", "--format", "json", "--out", str(out)])
+    assert rc == 0
+    import json as _json
+
+    qs = _json.loads(out.read_text(encoding="utf-8"))
+    assert qs and all(q["lemma"] in ("красивый", "молоко") for q in qs)
+    # 空词表 / 读不了的词表 -> 退出码 2
+    empty = tmp_path / "empty.txt"
+    empty.write_text("\n# only comment\n", encoding="utf-8")
+    assert cli_main(["generate", "--source", "lexicon", "--words", str(empty), "--count", "4"]) == 2
+    assert cli_main(["generate", "--source", "lexicon", "--words", str(tmp_path / "missing.txt"), "--count", "4"]) == 2

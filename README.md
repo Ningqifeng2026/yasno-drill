@@ -74,6 +74,7 @@ python -m yasno_drill info
 | `--only nouns,adjectives,verbs` | 出题词性，逗号分隔（默认三种都出；`lexicon` 不用） |
 | `--kinds stress,aspect,cloze` | 词库题型（仅 `--source lexicon`），也接受中文 `重音 / 体 / 挖空 / 变格 / 比较级 / 短尾`；可选 `stress`（重音填空）/ `aspect`（体对应）/ `cloze`（例句挖空）/ `decl`（名词变格）/ `comp`（形容词比较级）/ `short`（形容词短尾）（默认六种都出） |
 | `--domains daily,business` | 词库领域过滤（仅 `--source lexicon`），可选 `daily / tech / travel / business / news / literature / education / health / science / language / general` |
+| `--words FILE` | **生词表过滤**（仅 `--source lexicon`，0.4.0）：每行一个词，或带表头的 TSV（取 `ru` / `lemma` / `word` 列）；只出这些原形的题 —— 给 `yasno-reader` 生词本出专项练习用（`python -m yasno_reader wordbook drill -o drill.html` 内部就走这个） |
 | `--count 20` | 最多生成多少道题 |
 | `--seed 42` | 随机种子，便于复现同一套题 |
 | `--out drill.html` | 输出文件；**扩展名决定格式**（`.html` / `.tsv` / `.json`） |
@@ -130,7 +131,10 @@ q-0002	Я читаю интересную ___ в библиотеке.	книг�
   短尾只保留与原形同词干的词形（`большой → велик` 这类词典串味跳过）；
 - 短尾的性别按原形稳定选一个（`short_question(row, qid, gender="femn")` 可指定）；
 - 等价答案记在 `Question.accepted`（如比较级的 `красивей / краше`），`check_answer` 与页面判分都接受；
-- 六种题型**轮流抽取**保证均衡，`--seed` 可复现；可用 `--levels` / `--domains` 收窄范围；
+- 六种题型**轮流抽取**保证均衡，`--seed` 可复现；可用 `--levels` / `--domains` / `--words` 收窄范围；
+- **生词本联动（0.4.0）**：`--words 词表.txt` 只出词表里原形的题；`yasno-reader` 0.3.0 的生词本（`~/.yasno_reader/wordbook.json`）
+  可以直接 `python -m yasno_reader wordbook drill -o drill.html`，或在阅读页点「生词本专项练习 (.html)」；也可以
+  `python -m yasno_reader wordbook words -o words.txt` 导出词表再 `--words words.txt`；
 - `--kinds` 也接受中文：`重音`、`体`、`挖空`、`变格`、`比较级`、`短尾`；
 - 判分归一化同时忽略组合重音符（输入 `сде́лать` 与 `сделать` 等价）；
 - 需要 `yasno-corpus`（`pip install yasno-corpus`，或把 `yasno-corpus` 仓库与本仓库并排放在同一目录）；没有它时 `--source lexicon` 返回退出码 3；

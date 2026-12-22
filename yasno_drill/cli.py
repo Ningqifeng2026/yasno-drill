@@ -206,6 +206,36 @@ def cmd_generate(args) -> int:
     return 0
 
 
+def read_words_file(path: str) -> List[str]:
+    """读「生词表」文件（UTF-8）：每行一个词，或带表头的 TSV（取 ru / lemma / word 列）。
+
+    忽略空行与 ``#`` 注释；每行只看第一列，第一列里有空格时取第一个词。
+    """
+    with open(path, encoding="utf-8-sig") as fh:
+        lines = [ln.strip() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
+    if not lines:
+        return []
+    head = [c.strip().lower() for c in lines[0].split("\t")]
+    if len(head) > 1:
+        for name in ("ru", "lemma", "word", "form"):
+            if name in head:
+                idx = head.index(name)
+                out: List[str] = []
+                for ln in lines[1:]:
+                    cells = ln.split("\t")
+                    if idx < len(cells) and cells[idx].strip():
+                        out.append(cells[idx].strip())
+                return out
+    out = []
+    for ln in lines:
+        cell = ln.split("\t")[0].strip()
+        if " " in cell:
+            cell = cell.split()[0]
+        if cell:
+            out.append(cell)
+    return out
+
+
 def _cmd_generate_lexicon(args, fmt: str, kinds: List[str], levels: Optional[List[str]], domains: Optional[List[str]]) -> int:
     """--source lexicon：用 yasno_corpus 详细词库出重音填空 / 体对应 / 例句挖空 / 名词变格 / 比较级 / 短尾题。"""
     if not lexicon_available():
@@ -214,16 +244,28 @@ def _cmd_generate_lexicon(args, fmt: str, kinds: List[str], levels: Optional[Lis
             file=sys.stderr,
         )
         return 3
+    words: Optional[List[str]] = None
+    if getattr(args, "words", None):
+        try:
+            words = read_words_file(args.words)
+        except OSError as exc:
+            print("读不了词表文件 %s：%s" % (args.words, exc), file=sys.stderr)
+            return 2
+        if not words:
+            print("词表文件 %s 里没有词（每行一个词，或带 ru / lemma / word 列的 TSV）。" % args.words, file=sys.stderr)
+            return 2
     questions = build_lexicon_questions(
         count=args.count,
         seed=args.seed,
         kinds=kinds,
         levels=levels,
         domains=domains,
+        words=words,
     )
     if not questions:
+        hint = "（词表里没有匹配到词库词条，或这些词没有该题型的题目）" if words else ""
         print(
-            "词库里没有符合条件的题目（试试换 --kinds / --levels / --domains，或调大 --count）。",
+            "词库里没有符合条件的题目（试试换 --kinds / --levels / --domains，或调大 --count）。" + hint,
             file=sys.stderr,
         )
         return 3
@@ -307,6 +349,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--domains", default=None,
                    help="词库领域过滤（仅 --source lexicon），逗号分隔，如 daily,business；"
                         "可选 daily / tech / travel / business / news / literature / education / health / science / language / general")
+    g.add_argument("--words", default=None,
+                   help="生词表文件（仅 --source lexicon）：每行一个词，或带 ru / lemma / word 列的 TSV"
+                        "（如 yasno-reader 生词本导出的词表）；只出这些词的题")
     g.add_argument("--count", type=int, default=20, help="最多生成多少道题（默认 20）")
     g.add_argument("--seed", type=int, default=None, help="随机种子（便于复现同一套题）")
     g.add_argument("--out", default="drill.html", help="输出文件（默认 drill.html；扩展名决定格式）")
