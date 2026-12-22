@@ -7,7 +7,7 @@ name = "yasno-drill"
 version = "0.1.0"
 description = "Yasno Drill — offline Russian word-form fill-in-the-blank (词形填空) exercise generator, exporting a single-file HTML quiz, Anki-friendly TSV and JSON"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { file = "LICENSE" }
 authors = [{ name = "大连逍遥游咨询服务有限公司" }]
 keywords = ["russian", "russian-language", "language-learning", "exercises", "fill-in-the-blank", "pymorphy", "nlp", "offline", "anki", "yasno"]

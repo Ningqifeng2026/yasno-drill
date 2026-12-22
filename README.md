@@ -5,7 +5,7 @@
 
 [![CI](https://github.com/Ningqifeng2026/yasno-drill/actions/workflows/ci.yml/badge.svg)](https://github.com/Ningqifeng2026/yasno-drill/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB.svg)](https://www.python.org/)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 
 ---
 
@@ -29,7 +29,7 @@ cd yasno-drill
 python -m pip install -e ".[dev]"
 ```
 
-需要 Python 3.9+。运行时会自动装 `pymorphy3` 与俄语词典。
+需要 Python 3.10+。运行时会自动装 `pymorphy3` 与俄语词典。
 
 ## 快速开始
 

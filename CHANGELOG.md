@@ -21,4 +21,4 @@
   与 `info` 子命令；退出码 0 / 2 / 3。
 - `yasno_drill._paths`：本地开发布局下自动发现并加入兄弟仓库 `yasno-corpus` / `live-subtitle`。
 - `examples/sample-drill.html`：20 题示例（A2–B1，种子 2024）。
-- 25 项 pytest 测试（形态、出题规则、渲染、CLI 端到端）与 GitHub Actions CI（Python 3.9 / 3.12）。
+- 25 项 pytest 测试（形态、出题规则、渲染、CLI 端到端）与 GitHub Actions CI（Python 3.10 / 3.12）。
