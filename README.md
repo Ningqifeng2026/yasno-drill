@@ -134,9 +134,10 @@ tests/
 
 | 项目 | 作用 | 与本项目 |
 | --- | --- | --- |
-| [yasnosub](https://github.com/Ningqifeng2026/yasnosub)（Yasno / ясно） | 俄语视频实时字幕 + Yasno Reader | 提供 `yasno_reader` 词典作为可选释义源 |
-| [yasno-corpus](https://github.com/Ningqifeng2026/yasno-corpus) | 俄汉平行句 / 评测集 / 专名 / 术语 / 外来词（CC-BY-4.0） | 作为可选句源（`--source corpus`）与释义源 |
-| **yasno-drill**（本项目） | 从句子生成词形填空 | 只读取上面两者，不需要它们也能独立运行 |
+| [yasnosub](https://github.com/Ningqifeng2026/yasnosub)（Yasno / ясно） | 俄语视频实时字幕（「听」） | 同属 Yasno 家族；无直接依赖 |
+| [yasno-reader](https://github.com/Ningqifeng2026/yasno-reader) | 俄语精读阅读器：变格还原 / 重音 / 中文释义 / 生词本 Anki（「读」） | 提供 `yasno_reader` 词典作为可选释义源 |
+| [yasno-corpus](https://github.com/Ningqifeng2026/yasno-corpus) | 俄汉平行句 / 评测集 / 专名 / 术语 / 外来词（CC-BY-4.0）（「查」） | 作为可选句源（`--source corpus`）与释义源 |
+| **yasno-drill**（本项目） | 从句子生成词形填空（「练」） | 只读取上面三者（均可选），不需要它们也能独立运行 |
 
 ## 数据与许可
 
