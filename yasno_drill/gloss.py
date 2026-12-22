@@ -3,7 +3,7 @@
 
 优先级：
 1. `yasno_reader` 的内置词典（如果安装了，`get_dictionary().lookup(lemma)` -> zh）；
-2. `yasno_corpus` 的术语 / 专名 / 外来词表（如果安装了）。
+2. `yasno_corpus` 的术语 / 专名 / 外来词 / 详细词库（如果安装了）。
 两者都没有时返回空串——**练习生成不依赖它们**，只是题目里少一个中文提示。
 """
 
@@ -13,7 +13,7 @@ from functools import lru_cache
 
 from ._paths import add_sibling_paths
 
-CORPUS_LOOKUPS = ("lookup_term", "lookup_name", "lookup_loanword")
+CORPUS_LOOKUPS = ("lookup_term", "lookup_name", "lookup_loanword", "lookup_lexicon")
 
 
 @lru_cache(maxsize=1)

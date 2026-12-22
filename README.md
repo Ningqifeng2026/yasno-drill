@@ -120,7 +120,7 @@ yasno_drill/
   __main__.py     python -m yasno_drill
   morph.py        形态分析封装：分词、pymorphy3 Token、中文标注、置信度判定
   generator.py    句源（内置 / 语料 / 文本）→ 候选词筛选 → Question 列表
-  gloss.py        可选中文释义（yasno_reader 词典 → yasno_corpus 术语/专名/外来词）
+  gloss.py        可选中文释义（yasno_reader 词典 → yasno_corpus 术语/专名/外来词/词库）
   render.py       HTML（单文件测验）/ TSV / JSON 渲染
   cli.py          命令行：generate / info
   _paths.py       本地开发时自动把兄弟仓库（yasno-corpus / live-subtitle）加入 sys.path
@@ -136,7 +136,7 @@ tests/
 | --- | --- | --- |
 | [yasnosub](https://github.com/Ningqifeng2026/yasnosub)（Yasno / ясно） | 俄语视频实时字幕（「听」） | 同属 Yasno 家族；无直接依赖 |
 | [yasno-reader](https://github.com/Ningqifeng2026/yasno-reader) | 俄语精读阅读器：变格还原 / 重音 / 中文释义 / 生词本 Anki（「读」） | 提供 `yasno_reader` 词典作为可选释义源 |
-| [yasno-corpus](https://github.com/Ningqifeng2026/yasno-corpus) | 俄汉平行句 / 评测集 / 专名 / 术语 / 外来词（CC-BY-4.0）（「查」） | 作为可选句源（`--source corpus`）与释义源 |
+| [yasno-corpus](https://github.com/Ningqifeng2026/yasno-corpus) | 俄汉平行句 / 评测集 / 专名 / 术语 / 外来词 / 带重音详细词库（CC-BY-4.0）（「查」） | 作为可选句源（`--source corpus`）与释义源 |
 | **yasno-drill**（本项目） | 从句子生成词形填空（「练」） | 只读取上面三者（均可选），不需要它们也能独立运行 |
 
 ## 数据与许可
