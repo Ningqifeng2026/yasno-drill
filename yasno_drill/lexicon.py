@@ -1,13 +1,19 @@
 # -*- coding: utf-8 -*-
 """基于 `yasno_corpus` 详细词库（lexicon.tsv）的专项练习。
 
-三种题型（`Question.kind`）：
+六种题型（`Question.kind`）：
 
 - ``stress``：重音填空 —— 给出不带重音的词，回答重音落在第几个元音上（1 起，从左到右）；
   反馈里展示带组合重音符（U+0301）的标准重音词形。
 - ``aspect``：体对应 —— 给出未完成体 / 完成体动词，写出对应的完成体 / 未完成体。
 - ``cloze``：例句挖空 —— 把词库例句里变格 / 变位后的目标词挖掉，按原形 + 释义填回
   （例句里正好是原形的跳过，太简单）。
+- ``decl``：名词变格 —— 给出名词原形，按「格 + 数」（属格单数、与格复数……）写出词形；
+  用 pymorphy3 的 lexeme 推出词形，变体（дверьми / дверями）和与原形同形的格子不考。
+- ``comp``：形容词比较级 —— 给出原形，写出比较级（красивее）；-ей 变体（красивей）
+  列为可接受答案。
+- ``short``：形容词短尾 —— 给出原形，按性别 / 复数写短尾形式（красив / красива /
+  красиво / красивы）；只保留与原形同词干的词形（большой → велик 这类 pymorphy 串味跳过）。
 
 词库来自可选依赖 `yasno_corpus`（``pip install yasno-corpus``，或把 `yasno-corpus`
 仓库与本仓库并排放置，`_paths.add_sibling_paths()` 会自动发现）。没有它时
@@ -22,12 +28,19 @@ from functools import lru_cache
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .generator import Question
-from .morph import tokenize
+from .morph import get_morph, tokenize
 
-LEX_KINDS: Tuple[str, ...] = ("stress", "aspect", "cloze")
+LEX_KINDS: Tuple[str, ...] = ("stress", "aspect", "cloze", "decl", "comp", "short")
 DEFAULT_LEX_KINDS: Tuple[str, ...] = LEX_KINDS
 
-LEX_KIND_ZH = {"stress": "重音填空", "aspect": "体对应", "cloze": "例句挖空"}
+LEX_KIND_ZH = {
+    "stress": "重音填空",
+    "aspect": "体对应",
+    "cloze": "例句挖空",
+    "decl": "名词变格",
+    "comp": "形容词比较级",
+    "short": "形容词短尾",
+}
 
 KIND_ALIASES = {
     "stress": "stress",
@@ -39,7 +52,55 @@ KIND_ALIASES = {
     "cloze": "cloze",
     "挖空": "cloze",
     "例句挖空": "cloze",
+    "decl": "decl",
+    "变格": "decl",
+    "名词变格": "decl",
+    "comp": "comp",
+    "比较级": "comp",
+    "形容词比较级": "comp",
+    "short": "short",
+    "短尾": "short",
+    "短尾形式": "short",
+    "形容词短尾": "short",
 }
+
+#: 名词变格 / 形容词短尾的格 / 数 / 性（маленькие словарики для подсказок）
+DECL_CASES: Tuple[str, ...] = ("nomn", "gent", "datv", "accs", "ablt", "loct")
+DECL_CASE_ZH = {
+    "nomn": "主格", "gent": "属格", "datv": "与格",
+    "accs": "宾格", "ablt": "工具格", "loct": "前置格",
+}
+DECL_CASE_RU = {
+    "nomn": "именительный падеж", "gent": "родительный падеж", "datv": "дательный падеж",
+    "accs": "винительный падеж", "ablt": "творительный падеж", "loct": "предложный падеж",
+}
+DECL_NUMBER_ZH = {"sing": "单数", "plur": "复数"}
+DECL_NUMBER_RU = {"sing": "единственное число", "plur": "множественное число"}
+SHORT_GENDERS: Tuple[str, ...] = ("masc", "femn", "neut", "plur")
+SHORT_GENDER_ZH = {"masc": "阳性", "femn": "阴性", "neut": "中性", "plur": "复数"}
+
+#: -ие 名词的口语 -ье 写法（заданье / заданья……）
+_YE_VARIANT_RE = re.compile(r"ь(?=[еёюяи])")
+
+#: pymorphy3 的 OpenCorpora 词典对部分常用性质形容词漏标 Qual（仍能派生比较级 / 短尾），这里补上
+_QUAL_WHITELIST = frozenset({
+    "гордый", "неясный", "нестабильный", "аскетичный", "последовательный",
+    "обязательный", "аутентичный", "восторженный", "доброжелательный",
+    "закономерный", "недопустимый", "обоснованный", "прагматичный", "радикальный",
+    "занятой", "занятый", "старший", "младший", "родной",
+})
+
+#: 词典把标准比较级排在后面的少数词（дешёвый 的标准比较级是 дешевле）
+_COMP_PREFER = {"дешевый": "дешевле"}
+
+#: 比较级 / 短尾词形存疑的词：одинокий 的 одиноче 是词典残留，学习者通常写 одинокее /
+#: более одинокий；其余是词典误标 Qual 的相对形容词（песчанее / судебнее 并不是俄语）
+_COMP_BLOCK = frozenset({
+    "одинокий", "социальный", "научный", "частный", "личный", "публичный",
+    "мирный", "местный", "квадратный", "старинный", "песчаный", "каменный",
+    "кожаный", "серебряный", "железный", "парниковый", "облачный", "судебный",
+    "разный",
+})
 
 VOWELS = frozenset("аеёиоуыэюяАЕЁИОУЫЭЮЯ")
 
@@ -285,10 +346,283 @@ def cloze_question(row: Dict[str, str], qid: str) -> Optional[Question]:
     )
 
 
+# ------------------------------------------------- 0.3.0：变格 / 比较级 / 短尾（pymorphy3 推形）
+
+def _dedupe(items: Iterable[str]) -> List[str]:
+    out: List[str] = []
+    for x in items:
+        if x not in out:
+            out.append(x)
+    return out
+
+
+@lru_cache(maxsize=8192)
+def _word_parse(ru: str, pos_tags: Tuple[str, ...]):
+    """取 normal_form 与词库原形一致（ё→е 后）的解析；找不到 / 没装 pymorphy3 返回 None。"""
+    try:
+        morph = get_morph()
+    except Exception:
+        return None
+    key = _fold(ru)
+    for p in morph.parse(ru):
+        if getattr(p.tag, "POS", "") in pos_tags and _fold(p.normal_form) == key:
+            return p
+    return None
+
+
+def _canonical_slot_forms(forms: Sequence[str], lemma_key: str) -> List[str]:
+    """同一（格, 数）里只留正字法标准写法：-ие 名词的 -ье 口语变体、-ою / -ею 诗体工具格。"""
+    folded = [_fold(f) for f in forms]
+    if lemma_key.endswith(("ие", "ье")):
+        groups: Dict[str, List[str]] = {}
+        order: List[str] = []
+        for f in folded:
+            k = _YE_VARIANT_RE.sub("и", f)
+            if k not in groups:
+                groups[k] = []
+                order.append(k)
+            groups[k].append(f)
+        folded = [next((x for x in groups[k] if "ь" not in x), groups[k][0]) for k in order]
+    plain = [x for x in folded if not x.endswith(("ою", "ею"))]
+    return _dedupe(plain or folded)
+
+
+@lru_cache(maxsize=8192)
+def noun_case_forms(ru: str) -> Tuple[Tuple[str, str, str], ...]:
+    """名词每个可考格子的 ``(格, 数, 词形)``（小写、ё→е）。
+
+    跳过：与原形同形的格子（主格单数、不变格词）、有真正变体的格子
+    （дверями / дверьми、учители / учителя）、与同数主格 / 属格同形的宾格。
+    """
+    p = _word_parse(ru, ("NOUN",))
+    if p is None:
+        return ()
+    lemma_key = _fold(ru)
+    groups: Dict[Tuple[str, str], List[str]] = {}
+    for f in p.lexeme:
+        tag = f.tag
+        if getattr(tag, "POS", "") != "NOUN":
+            continue
+        case = getattr(tag, "case", "") or ""
+        number = getattr(tag, "number", "") or ""
+        if case in DECL_CASE_ZH and number in DECL_NUMBER_ZH:
+            groups.setdefault((case, number), []).append(f.word)
+    slots: Dict[Tuple[str, str], str] = {}
+    for key, forms in groups.items():
+        canon = _canonical_slot_forms(forms, lemma_key)
+        if len(canon) != 1:
+            continue  # 有真正变体，不考以免把等价写法误判成错
+        form = canon[0]
+        if form == lemma_key:
+            continue
+        slots[key] = form
+    out: List[Tuple[str, str, str]] = []
+    for (case, number), form in sorted(slots.items()):
+        if case == "accs" and form in (slots.get(("nomn", number)), slots.get(("gent", number))):
+            continue  # 宾格跟同数主格 / 属格同形，形态已被覆盖
+        out.append((case, number, form))
+    return tuple(out)
+
+
+def _is_qualitative(p, lemma_key: str) -> bool:
+    """只有性质形容词才考比较级 / 短尾；OpenCorpora 的 Qual 标记不全，缺标的常用词进白名单。"""
+    return "Qual" in p.tag.grammemes or lemma_key in _QUAL_WHITELIST
+
+
+@lru_cache(maxsize=4096)
+def comparative_forms(ru: str) -> Tuple[str, ...]:
+    """形容词比较级的可接受词形（标准形在前、小写、ё→е；去掉 по-「稍微…一点」形式）。"""
+    p = _word_parse(ru, ("ADJF", "ADJS"))
+    if p is None:
+        return ()
+    lemma_key = _fold(ru)
+    if lemma_key in _COMP_BLOCK or not _is_qualitative(p, lemma_key):
+        return ()
+    out: List[str] = []
+    for f in p.lexeme:
+        if getattr(f.tag, "POS", "") != "COMP":
+            continue
+        w = _fold(f.word)
+        if w == lemma_key or " " in w or w.startswith("по"):
+            continue
+        out.append(w)
+    out = _dedupe(out)
+    prefer = _COMP_PREFER.get(lemma_key)
+    if prefer in out:
+        out.remove(prefer)
+        out.insert(0, prefer)
+    return tuple(out)
+
+
+def _adj_stem(lemma_key: str) -> str:
+    for end in ("ый", "ий", "ой"):
+        if lemma_key.endswith(end) and len(lemma_key) > len(end) + 1:
+            return lemma_key[: -len(end)]
+    return lemma_key
+
+
+def _same_stem(stem: str, form: str) -> bool:
+    """短尾词形必须与原形同词干（排除 большой → велик 这类 pymorphy 串味）。"""
+    n = 0
+    for a, b in zip(stem, form):
+        if a != b:
+            break
+        n += 1
+    return n >= min(3, len(form)) and n >= len(form) - 2
+
+
+@lru_cache(maxsize=4096)
+def short_forms(ru: str) -> Tuple[Tuple[str, Tuple[str, ...]], ...]:
+    """形容词短尾形式 ``((性别, (词形...)), ...)``，性别取 masc / femn / neut / plur。"""
+    p = _word_parse(ru, ("ADJF", "ADJS"))
+    if p is None:
+        return ()
+    lemma_key = _fold(ru)
+    if not _is_qualitative(p, lemma_key):
+        return ()
+    stem = _adj_stem(lemma_key)
+    groups: Dict[str, List[str]] = {}
+    for f in p.lexeme:
+        tag = f.tag
+        if getattr(tag, "POS", "") != "ADJS":
+            continue
+        gender = getattr(tag, "gender", "") or ""
+        number = getattr(tag, "number", "") or ""
+        key = gender if (number == "sing" and gender in SHORT_GENDER_ZH) else ("plur" if number == "plur" else "")
+        if key not in SHORT_GENDER_ZH:
+            continue
+        w = _fold(f.word)
+        if w == lemma_key or " " in w or not _same_stem(stem, w):
+            continue
+        groups.setdefault(key, []).append(w)
+    return tuple((g, tuple(_dedupe(groups[g]))) for g in SHORT_GENDERS if groups.get(g))
+
+
+def _variants_note(accepted: Sequence[str]) -> List[str]:
+    return ["也可：%s" % " / ".join(accepted)] if accepted else []
+
+
+def decl_questions(row: Dict[str, str]) -> List[Question]:
+    """名词变格：给原形，按「格 + 数」写出词形（每个可考格子一道题）。"""
+    if (row.get("pos") or "").strip().lower() != "noun":
+        return []
+    ru = (row.get("ru") or "").strip()
+    if not ru:
+        return []
+    slots = noun_case_forms(ru)
+    if not slots:
+        return []
+    pos, pos_zh = _pos_fields(row)
+    gender = (row.get("gender") or "").strip().lower()
+    out: List[Question] = []
+    for case, number, form in slots:
+        case_zh, num_zh = DECL_CASE_ZH[case], DECL_NUMBER_ZH[number]
+        feats = [case_zh + num_zh]
+        if gender in GENDER_ZH:
+            feats.append(GENDER_ZH[gender])
+        out.append(Question(
+            id="q-0000",
+            sentence=(row.get("example_ru") or "").strip(),
+            prompt="%s → ___" % ru,
+            word=form,
+            lemma=ru,
+            pos=pos,
+            pos_zh=pos_zh,
+            features=feats,
+            gloss=(row.get("zh") or "").strip(),
+            source="lexicon",
+            level=(row.get("level") or "").strip(),
+            domain=(row.get("domain") or "").strip(),
+            zh=(row.get("example_zh") or "").strip(),
+            kind="decl",
+            instruction="写出名词的%s%s形式（%s, %s）。"
+            % (case_zh, num_zh, DECL_CASE_RU[case], DECL_NUMBER_RU[number]),
+            answer_display=form,
+            context_label="例句",
+            extra={"case": case, "number": number, "form": form},
+        ))
+    return out
+
+
+def comp_question(row: Dict[str, str], qid: str) -> Optional[Question]:
+    """形容词比较级：给原形写比较级（красивее）；-ей 等变体放进 `accepted`。"""
+    if (row.get("pos") or "").strip().lower() != "adj":
+        return None
+    ru = (row.get("ru") or "").strip()
+    forms = comparative_forms(ru) if ru else ()
+    if not forms:
+        return None
+    answer, accepted = forms[0], list(forms[1:])
+    pos, pos_zh = _pos_fields(row)
+    return Question(
+        id=qid,
+        sentence=(row.get("example_ru") or "").strip(),
+        prompt="%s → ___" % ru,
+        word=answer,
+        lemma=ru,
+        pos=pos,
+        pos_zh=pos_zh,
+        features=["比较级"] + _variants_note(accepted),
+        gloss=(row.get("zh") or "").strip(),
+        source="lexicon",
+        level=(row.get("level") or "").strip(),
+        domain=(row.get("domain") or "").strip(),
+        zh=(row.get("example_zh") or "").strip(),
+        kind="comp",
+        instruction="写出形容词的比较级（сравнительная степень）。",
+        answer_display=answer,
+        context_label="例句",
+        extra={"form": answer},
+        accepted=accepted,
+    )
+
+
+def short_question(row: Dict[str, str], qid: str, gender: Optional[str] = None) -> Optional[Question]:
+    """形容词短尾：给原形，按性别 / 复数写短尾形式；`gender` 不传则按原形稳定地选一个。"""
+    if (row.get("pos") or "").strip().lower() != "adj":
+        return None
+    ru = (row.get("ru") or "").strip()
+    groups = short_forms(ru) if ru else ()
+    if not groups:
+        return None
+    by_gender = dict(groups)
+    if gender not in by_gender:
+        gender = SHORT_GENDERS[sum(ord(ch) for ch in ru) % len(SHORT_GENDERS)]
+        if gender not in by_gender:
+            gender = groups[0][0]
+    forms = by_gender[gender]
+    answer, accepted = forms[0], list(forms[1:])
+    gender_zh = SHORT_GENDER_ZH[gender]
+    pos, pos_zh = _pos_fields(row)
+    return Question(
+        id=qid,
+        sentence=(row.get("example_ru") or "").strip(),
+        prompt="%s → ___" % ru,
+        word=answer,
+        lemma=ru,
+        pos=pos,
+        pos_zh=pos_zh,
+        features=["短尾形式", gender_zh] + _variants_note(accepted),
+        gloss=(row.get("zh") or "").strip(),
+        source="lexicon",
+        level=(row.get("level") or "").strip(),
+        domain=(row.get("domain") or "").strip(),
+        zh=(row.get("example_zh") or "").strip(),
+        kind="short",
+        instruction="写出形容词的短尾形式（%s，краткая форма）。" % gender_zh,
+        answer_display=answer,
+        context_label="例句",
+        extra={"form": answer, "gender": gender},
+        accepted=accepted,
+    )
+
+
 _BUILDERS = {
     "stress": stress_question,
     "aspect": aspect_question,
     "cloze": cloze_question,
+    "comp": comp_question,
+    "short": short_question,
 }
 
 
@@ -331,6 +665,9 @@ def lexicon_pool(
         if dm and (r.get("domain") or "").strip().lower() not in dm:
             continue
         for k in wanted:
+            if k == "decl":
+                pools[k].extend(decl_questions(r))
+                continue
             if k == "aspect":
                 q = aspect_question(r, "q-0000", by_ru)
             else:

@@ -7,6 +7,8 @@
 
 0.2.0 起新增词库专项练习（需要可选的 `yasno_corpus`，`--source lexicon`）：
 重音填空（重音在第几个元音）、体对应（未完成体 ↔ 完成体）、例句挖空（例句里的变格 / 变位词形）。
+0.3.0 起词库专项再增三类形态题：名词变格（格 + 数）、形容词比较级、形容词短尾；
+`Question.accepted` 支持等价答案（如比较级 красивей / 短尾变体）。
 
 快速开始::
 
@@ -18,12 +20,12 @@
     open("drill.html", "w", encoding="utf-8").write(to_html(qs))
 
     from yasno_drill import build_lexicon_questions
-    lex_qs = build_lexicon_questions(count=12, seed=7)   # 重音 / 体对应 / 例句挖空
+    lex_qs = build_lexicon_questions(count=12, seed=7)   # 六类题：重音 / 体对应 / 挖空 / 变格 / 比较级 / 短尾
 
 命令行::
 
     python -m yasno_drill generate --source builtin --count 10
-    python -m yasno_drill generate --source lexicon --kinds stress,aspect,cloze --count 20 --out lexicon.html
+    python -m yasno_drill generate --source lexicon --kinds decl,comp,short --count 20 --out forms.html
     python -m yasno_drill info
 """
 
@@ -47,7 +49,7 @@ from .lexicon import (
 )
 from .render import render, to_html, to_json, to_tsv
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 __all__ = [
     "__version__",
     "DEFAULT_POS",

@@ -7,7 +7,8 @@
     python -m yasno_drill generate --source builtin --count 10 --seed 7 --out demo.html
     python -m yasno_drill generate --source corpus --levels A2,B1 --count 30 --format tsv --out drills.tsv
     python -m yasno_drill generate --source text --file book.txt --only nouns,verbs --out drills.json
-    python -m yasno_drill generate --source lexicon --kinds stress,aspect,cloze --count 20 --out lex.html
+    python -m yasno_drill generate --source lexicon --kinds decl,comp,short --count 20 --out forms.html
+    python -m yasno_drill generate --source lexicon --count 20 --out lex.html   # 六类题默认都出
     python -m yasno_drill info
 
 退出码：0 成功；2 参数/文件错误；3 没有生成任何题目（来源里没有可出题的词）。
@@ -31,6 +32,7 @@ from .generator import (
 )
 from .gloss import gloss_sources
 from .lexicon import (
+    LEX_KIND_ZH,
     build_lexicon_questions,
     lexicon_available,
     lexicon_info,
@@ -205,7 +207,7 @@ def cmd_generate(args) -> int:
 
 
 def _cmd_generate_lexicon(args, fmt: str, kinds: List[str], levels: Optional[List[str]], domains: Optional[List[str]]) -> int:
-    """--source lexicon：用 yasno_corpus 详细词库出重音填空 / 体对应 / 例句挖空题。"""
+    """--source lexicon：用 yasno_corpus 详细词库出重音填空 / 体对应 / 例句挖空 / 名词变格 / 比较级 / 短尾题。"""
     if not lexicon_available():
         print(
             "没有可用的词库（--source lexicon 需要先安装 yasno-corpus，或把 yasno-corpus 仓库与本仓库并排放置）。",
@@ -270,10 +272,10 @@ def cmd_info(args) -> int:
         print("  yasno_corpus 句子: %d" % info["corpus_sentences"])
         if lex.get("available"):
             pools = lex.get("pools") or {}
-            print(
-                "  yasno_corpus 词库: %d 条（重音填空 %d 题 / 体对应 %d 题 / 例句挖空 %d 题）"
-                % (lex.get("entries", 0), pools.get("stress", 0), pools.get("aspect", 0), pools.get("cloze", 0))
+            parts = " / ".join(
+                "%s %d 题" % (LEX_KIND_ZH.get(k, k), n) for k, n in pools.items()
             )
+            print("  yasno_corpus 词库: %d 条（%s）" % (lex.get("entries", 0), parts))
         else:
             print("  yasno_corpus 词库: 不可用（pip install yasno-corpus 后可用 --source lexicon）")
         gs = info["gloss_sources"]
@@ -293,13 +295,15 @@ def build_parser() -> argparse.ArgumentParser:
     g = sub.add_parser("generate", help="生成练习题（默认输出 drill.html）")
     g.add_argument("--source", default="auto", choices=("auto", "builtin", "corpus", "text", "lexicon"),
                    help="题目来源：auto（优先 yasno_corpus 句子，否则内置）/ builtin / corpus / text / "
-                        "lexicon（yasno_corpus 词库专项：重音填空 / 体对应 / 例句挖空）（默认 auto）")
+                        "lexicon（yasno_corpus 词库专项：重音填空 / 体对应 / 例句挖空 / 名词变格 / "
+                        "形容词比较级 / 形容词短尾）（默认 auto）")
     g.add_argument("--file", default=None, help="--source text 时的文本文件（UTF-8）")
     g.add_argument("--levels", default=None, help="只看某些难度，逗号分隔，如 A2,B1（builtin / corpus / lexicon）")
     g.add_argument("--only", default=None, help="出题词性，逗号分隔：nouns, adjectives, verbs（默认三者都出；lexicon 不用）")
     g.add_argument("--kinds", default=None,
                    help="词库题型（仅 --source lexicon），逗号分隔：stress（重音填空）/ aspect（体对应）/ "
-                        "cloze（例句挖空），也可用中文：重音 / 体 / 挖空（默认三种都出）")
+                        "cloze（例句挖空）/ decl（名词变格）/ comp（形容词比较级）/ short（形容词短尾），"
+                        "也可用中文：重音 / 体 / 挖空 / 变格 / 比较级 / 短尾（默认六种都出）")
     g.add_argument("--domains", default=None,
                    help="词库领域过滤（仅 --source lexicon），逗号分隔，如 daily,business；"
                         "可选 daily / tech / travel / business / news / literature / education / health / science / language / general")

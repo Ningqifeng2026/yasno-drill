@@ -74,6 +74,7 @@ class Question:
     answer_display: str = ""    # 反馈里展示的标准答案（如带重音的词形；空则用 word）
     context_label: str = "原句"  # 反馈里 sentence 的标签（原句 / 例句 / 完整例句）
     extra: Dict[str, str] = field(default_factory=dict)  # 题型相关的附加元数据
+    accepted: List[str] = field(default_factory=list)  # 等价答案（如比较级 красивей / 短尾变体）
 
     @property
     def cue(self) -> str:
@@ -236,5 +237,8 @@ def normalize_answer(text: str) -> str:
 
 
 def check_answer(question: Question, answer: str) -> bool:
-    """判断用户输入是否正确（Ё/ё 宽容）。"""
-    return normalize_answer(answer) == normalize_answer(question.word)
+    """判断用户输入是否正确（Ё/ё 宽容；等价变体也算对）。"""
+    norm = normalize_answer(answer)
+    if norm == normalize_answer(question.word):
+        return True
+    return any(norm == normalize_answer(alt) for alt in question.accepted)

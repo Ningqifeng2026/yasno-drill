@@ -17,10 +17,13 @@ from yasno_drill.lexicon import (  # noqa: E402
     aspect_question,
     build_lexicon_questions,
     cloze_question,
+    comp_question,
+    decl_questions,
     lexicon_entry_count,
     lexicon_info,
     lexicon_pool,
     parse_kinds,
+    short_question,
     stress_index,
     stress_question,
     stressed,
@@ -47,6 +50,8 @@ MADE = _row(ru="сделать", stress="3", zh="做完", pos="verb", aspect="pf
             example_ru="Он уже сделал домашнее задание.", example_zh="他已经做完家庭作业了。")
 BREAD = _row(ru="хлеб", stress="3", zh="面包", pos="noun", gender="m", level="A1",
              example_ru="На столе не было хлеба.", example_zh="桌上没有面包。")
+BEAUTIFUL = _row(ru="красивый", stress="5", zh="美丽的", pos="adj", gender="m", level="A2",
+                 example_ru="Это очень красивый город.", example_zh="这是一座非常美丽的城市。")
 
 
 # ---------------------------------------------------------------- 重音工具
@@ -119,6 +124,62 @@ def test_cloze_question_synthetic():
     assert cloze_question(dict(BREAD, example_ru=""), "q-1") is None
 
 
+# ---------------------------------------------------------------- 0.3.0：名词变格 / 比较级 / 短尾
+
+def test_decl_questions_synthetic():
+    qs = decl_questions(MILK)
+    slots = {(q.extra["case"], q.extra["number"]): q for q in qs}
+    assert slots[("gent", "sing")].word == "молока"
+    assert slots[("datv", "sing")].word == "молоку"
+    assert slots[("ablt", "sing")].word == "молоком"
+    assert slots[("loct", "sing")].word == "молоке"
+    # 主格单数 / 同形的宾格不考；молоко 是单数-only，不出复数格子
+    assert ("nomn", "sing") not in slots and ("accs", "sing") not in slots
+    assert all(num == "sing" for _, num in slots)
+    q = slots[("gent", "sing")]
+    assert q.kind == "decl" and q.source == "lexicon"
+    assert q.prompt == "молоко → ___" and q.lemma == "молоко" and q.answer_display == "молока"
+    assert "属格单数" in q.instruction and "родительный падеж" in q.instruction
+    assert q.features == ["属格单数", "中性"] and q.context_label == "例句"
+    assert q.gloss == "牛奶" and q.zh == MILK["example_zh"]
+    assert check_answer(q, "молока") and not check_answer(q, "молоко")
+    # 变格名词也有复数格子（хлеб 的属格复数 хлебов）
+    khleb = {(x.extra["case"], x.extra["number"]): x for x in decl_questions(BREAD)}
+    assert khleb[("gent", "plur")].word == "хлебов"
+    assert khleb[("gent", "sing")].word == "хлеба"
+    # 不变格词 / 非名词不出题
+    assert decl_questions(_row(ru="кофе", stress="4", zh="咖啡", pos="noun", gender="m")) == []
+    assert decl_questions(DO) == []
+
+
+def test_comp_and_short_questions_synthetic():
+    comp = comp_question(BEAUTIFUL, "q-1")
+    assert comp is not None and comp.kind == "comp"
+    assert comp.prompt == "красивый → ___" and comp.word == "красивее" and comp.lemma == "красивый"
+    assert comp.accepted == ["красивей", "краше"]  # -ей / 异干变体：等价写法
+    assert comp.features == ["比较级", "也可：красивей / краше"]
+    assert comp.instruction == "写出形容词的比较级（сравнительная степень）。"
+    assert check_answer(comp, "красивее") and check_answer(comp, "красивей") and check_answer(comp, "КРАШЕ")
+    assert not check_answer(comp, "красивеее") and not check_answer(comp, "")
+    short_m = short_question(BEAUTIFUL, "q-2", gender="masc")
+    assert short_m is not None and short_m.kind == "short" and short_m.word == "красив"
+    assert short_m.features == ["短尾形式", "阳性"] and "阳性" in short_m.instruction
+    assert short_m.extra == {"form": "красив", "gender": "masc"}
+    assert short_question(BEAUTIFUL, "q-3", gender="femn").word == "красива"
+    assert short_question(BEAUTIFUL, "q-4", gender="neut").word == "красиво"
+    assert short_question(BEAUTIFUL, "q-5", gender="plur").word == "красивы"
+    # 默认性别按原形稳定选择（不传 rng，同一个词两次结果一致）
+    d1 = short_question(BEAUTIFUL, "q-6")
+    d2 = short_question(BEAUTIFUL, "q-7")
+    assert d1 is not None and d1.word == d2.word and d1.extra["gender"] in {"masc", "femn", "neut", "plur"}
+    # 非形容词 / 关系形容词不出题
+    assert comp_question(MILK, "q-1") is None and short_question(MILK, "q-1") is None
+    assert comp_question(_row(ru="русский", stress="2", zh="俄语的", pos="adj"), "q-1") is None
+    # 词典漏标 Qual 的常用性质形容词（родной / гордый）仍能出题
+    assert comp_question(_row(ru="родной", stress="5", zh="亲的", pos="adj"), "q-1").word == "роднее"
+    assert short_question(_row(ru="гордый", stress="2", zh="骄傲的", pos="adj"), "q-1", gender="masc").word == "горд"
+
+
 # ---------------------------------------------------------------- 题型解析 / 抽样 / 判分兼容
 
 def test_parse_kinds():
@@ -139,11 +200,11 @@ def test_normalize_answer_ignores_stress_mark():
 
 
 def test_build_lexicon_questions_synthetic_rows():
-    rows = [MILK, DO, MADE, BREAD]
+    rows = [MILK, DO, MADE, BREAD, BEAUTIFUL]
     qs = build_lexicon_questions(count=10, seed=5, rows=rows)
     kinds = [q.kind for q in qs]
-    # 合成数据里：重音 3 题（молоко / делать / хлеб……сделать 单音节）、体对应 2 题、挖空 ≥1 题
-    assert set(kinds) == {"stress", "aspect", "cloze"}
+    # 合成数据里六种题型都能出：重音 / 体对应 / 挖空 / 变格 / 比较级 / 短尾
+    assert set(kinds) == set(LEX_KINDS)
     assert [q.id for q in qs] == ["q-%04d" % i for i in range(1, len(qs) + 1)]
     # seed 可复现
     assert [q.to_dict() for q in qs] == [q.to_dict() for q in build_lexicon_questions(count=10, seed=5, rows=rows)]
@@ -187,21 +248,37 @@ def test_lexicon_real_corpus_pools():
     assert info["available"] and info["entries"] == lexicon_entry_count()
     pools = info["pools"]
     assert pools["stress"] >= 1000 and pools["aspect"] >= 400 and pools["cloze"] >= 500
-    # 真实抽题：三种题型都出现、可判分、约束成立
+    assert pools["decl"] >= 1000 and pools["comp"] >= 200 and pools["short"] >= 200
+    # 真实抽题：六种题型都出现、可判分、约束成立
     qs = build_lexicon_questions(count=18, seed=11)
     assert len(qs) == 18 and {q.kind for q in qs} == set(LEX_KINDS)
     for q in qs:
         assert q.source == "lexicon" and q.instruction and q.gloss and q.level and q.domain
         assert check_answer(q, q.word)
+        for alt in q.accepted:
+            assert check_answer(q, alt)
         if q.kind == "stress":
             assert q.word.isdigit() and q.answer_display != q.prompt
             assert q.answer_display.replace("\u0301", "") == q.prompt
         elif q.kind == "aspect":
             assert "___" in q.prompt and q.word != q.lemma
-        else:
+        elif q.kind == "cloze":
             assert "___" in q.prompt and q.word in q.sentence
             assert q.word.casefold() != q.lemma.casefold()
             assert "___" not in q.word
+        elif q.kind == "decl":
+            assert q.prompt == "%s → ___" % q.lemma and q.word != q.lemma.casefold()
+            assert q.extra["case"] in {"nomn", "gent", "datv", "accs", "ablt", "loct"}
+            assert q.extra["number"] in {"sing", "plur"} and q.word == q.extra["form"]
+            assert q.features and q.features[0].endswith(("单数", "复数"))
+        elif q.kind == "comp":
+            assert q.prompt == "%s → ___" % q.lemma and q.word != q.lemma.casefold()
+            assert q.word == q.extra["form"] and q.pos == "ADJF"
+            assert not q.word.startswith("по")
+        else:  # short
+            assert q.kind == "short" and q.word != q.lemma.casefold()
+            assert q.extra["gender"] in {"masc", "femn", "neut", "plur"}
+            assert q.word == q.extra["form"] and q.features[0] == "短尾形式"
     assert [q.to_dict() for q in qs] == [q.to_dict() for q in build_lexicon_questions(count=18, seed=11)]
     # 难度 / 领域过滤
     a1 = lexicon_pool(("stress",), levels=("A1",))["stress"]

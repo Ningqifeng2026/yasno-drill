@@ -2,6 +2,37 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.0] — 2026-12-22
+
+词库专项新增三类**形态题**：名词变格、形容词比较级、形容词短尾；`Question` 支持等价答案（`accepted`）。
+
+### Added
+
+- `yasno_drill.lexicon`（`--source lexicon` 新增三种题型，`--kinds` 缺省时六种都出）：
+  - `decl`（`decl_questions`）—— **名词变格**：题面 `книга → ___`，按「格 + 数」写词形（属格单数 `книги`、与格复数 `книгам`……）。
+    用 pymorphy3 的 lexeme 推形，每个可考格子一道题；跳过与原形同形的格子（主格单数、不变格词）、
+    有真正变体的格子（`дверями / дверьми`、`учители / учителя`）和与同数主格 / 属格同形的宾格；
+    `-ие` 名词的口语 `-ье` 写法与 `-ою / -ею` 诗体工具格按标准写法归一。
+  - `comp`（`comp_question`）—— **形容词比较级**：`красивый → красивее`；只考性质形容词（OpenCorpora `Qual` 标记 +
+    常用词白名单），`-ей` / 异干变体（`красивей`、`краше`）进 `accepted`；`по-` 前缀形式（`покрасивее`「稍微…一点」）不作答案。
+  - `short`（`short_question`）—— **形容词短尾**：`красивый → красив / красива / красиво / красивы`；
+    性别按原形稳定选择（`gender=` 可指定），只保留与原形同词干的词形（排除 `большой → велик` 这类词典串味）。
+  - `noun_case_forms`、`comparative_forms`、`short_forms`（`lru_cache` 的推形结果）、`DECL_CASE_ZH / DECL_CASE_RU /
+    DECL_NUMBER_ZH / SHORT_GENDER_ZH`；`parse_kinds` 新别名 `decl / 变格 / 名词变格`、`comp / 比较级 / 形容词比较级`、
+    `short / 短尾 / 短尾形式 / 形容词短尾`。
+  - 当前词库（3555 条）可出：重音填空 3147 · 体对应 814 · 例句挖空 1478 · 名词变格 14419 · 形容词比较级 339 · 形容词短尾 367。
+- `Question.accepted`（新字段，默认空列表）：等价答案；`check_answer` 与 HTML 判分都会接受（输入 `красивей` 判对）；
+  `to_json` 里带 `accepted` 字段，TSV 列不变。
+- `cli.info`：词库题量改为按 `pools` 动态列出全部六种题型。
+- `tests/test_lexicon.py`：新增名词变格（`молоко / хлеб / кофе`）、比较级与短尾（`красивый`、关系形容词 `русский`、
+  白名单 `родной / гордый`）用例与断言；合成数据加入形容词词条，合成抽题断言六种题型都出现。总测试数 37 → 39。
+
+### Changed
+
+- `--source lexicon` 默认题型从三种改为六种（`--kinds` 缺省时全出）；只要老三种可显式 `--kinds stress,aspect,cloze`。
+- `LEX_KINDS` / `DEFAULT_LEX_KINDS` 扩为 `("stress","aspect","cloze","decl","comp","short")`；
+  `examples/sample-lexicon-drill.html` 重新生成（种子 2026，20 题，含六种题型）。
+
 ## [0.2.0] — 2026-12-22
 
 新增**词库专项练习**：用 `yasno-corpus` 的带重音详细词库（`lexicon.tsv`，1862 条）直接出题，不需要句子语料。

@@ -276,7 +276,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     if (state.answered) { return; }
     var q = QUESTIONS[state.order[state.idx]];
     var user = inputEl.value;
-    var correct = norm(user) === norm(q.answer);
+    var alts = [q.answer].concat(q.accepted || []);
+    var correct = alts.some(function (a) { return norm(user) === norm(a); });
     if (correct) { state.ok += 1; } else { state.bad += 1; state.wrong.push(q); }
     reveal(q, correct, user);
   }
