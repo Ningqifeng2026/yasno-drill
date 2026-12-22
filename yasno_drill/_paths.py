@@ -2,7 +2,7 @@
 """本地开发布局下的「兄弟仓库」路径补丁。
 
 Yasno Drill 的释义与语料都是**可选**依赖：
-- `yasno_reader` 在 F:\\live-subtitle
+- `yasno_reader` 在独立仓库 F:\\yasno-reader（旧布局在 F:\\live-subtitle）
 - `yasno_corpus` 在 F:\\yasno-corpus
 
 如果这些包已经 `pip install`，直接 import 即可；否则当本仓库与它们并排放置时，
@@ -16,7 +16,7 @@ import sys
 from functools import lru_cache
 from typing import Tuple
 
-SIBLING_REPOS: Tuple[str, ...] = ("yasno-corpus", "live-subtitle")
+SIBLING_REPOS: Tuple[str, ...] = ("yasno-corpus", "yasno-reader", "live-subtitle")
 
 @lru_cache(maxsize=1)
 def sibling_roots() -> Tuple[str, ...]:
