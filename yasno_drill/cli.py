@@ -8,7 +8,8 @@
     python -m yasno_drill generate --source corpus --levels A2,B1 --count 30 --format tsv --out drills.tsv
     python -m yasno_drill generate --source text --file book.txt --only nouns,verbs --out drills.json
     python -m yasno_drill generate --source lexicon --kinds decl,comp,short --count 20 --out forms.html
-    python -m yasno_drill generate --source lexicon --count 20 --out lex.html   # 六类题默认都出
+    python -m yasno_drill generate --source lexicon --count 20 --out lex.html   # 八类题默认都出
+    python -m yasno_drill generate --source lexicon --lexicon my-words.tsv --words words.txt --out lex.html
     python -m yasno_drill info
 
 退出码：0 成功；2 参数/文件错误；3 没有生成任何题目（来源里没有可出题的词）。
@@ -20,7 +21,7 @@ import argparse
 import json
 import os
 import sys
-from typing import List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from . import __version__
 from .generator import (
@@ -36,6 +37,7 @@ from .lexicon import (
     build_lexicon_questions,
     lexicon_available,
     lexicon_info,
+    load_lexicon_tsv,
     parse_kinds,
 )
 from .morph import get_morph
@@ -237,10 +239,22 @@ def read_words_file(path: str) -> List[str]:
 
 
 def _cmd_generate_lexicon(args, fmt: str, kinds: List[str], levels: Optional[List[str]], domains: Optional[List[str]]) -> int:
-    """--source lexicon：用 yasno_corpus 详细词库出重音填空 / 体对应 / 例句挖空 / 名词变格 / 比较级 / 短尾题。"""
-    if not lexicon_available():
+    """--source lexicon：用 yasno_corpus 详细词库（或 --lexicon 指定的 TSV）出八种词库题。"""
+    rows: Optional[List[Dict[str, str]]] = None
+    lex_path = getattr(args, "lexicon", None)
+    if lex_path:
+        try:
+            rows = load_lexicon_tsv(lex_path)
+        except (OSError, ValueError) as exc:
+            print("读不了词库文件 %s：%s" % (lex_path, exc), file=sys.stderr)
+            return 3
+        if not rows:
+            print("词库文件 %s 里没有词条。" % lex_path, file=sys.stderr)
+            return 3
+    elif not lexicon_available():
         print(
-            "没有可用的词库（--source lexicon 需要先安装 yasno-corpus，或把 yasno-corpus 仓库与本仓库并排放置）。",
+            "没有可用的词库（--source lexicon 默认读 yasno-corpus 的 lexicon.tsv：请先 pip install yasno-corpus，"
+            "或把 yasno-corpus 仓库与本仓库并排放置；也可以加 --lexicon FILE 指定自定义词库 TSV）。",
             file=sys.stderr,
         )
         return 3
@@ -260,6 +274,7 @@ def _cmd_generate_lexicon(args, fmt: str, kinds: List[str], levels: Optional[Lis
         kinds=kinds,
         levels=levels,
         domains=domains,
+        rows=rows,
         words=words,
     )
     if not questions:
@@ -319,7 +334,7 @@ def cmd_info(args) -> int:
             )
             print("  yasno_corpus 词库: %d 条（%s）" % (lex.get("entries", 0), parts))
         else:
-            print("  yasno_corpus 词库: 不可用（pip install yasno-corpus 后可用 --source lexicon）")
+            print("  yasno_corpus 词库: 不可用（pip install yasno-corpus，或用 --source lexicon --lexicon FILE 指定自定义词库 TSV）")
         gs = info["gloss_sources"]
         print("  中文释义来源     : yasno_reader=%s, yasno_corpus=%s" % (gs["yasno_reader"], gs["yasno_corpus"]))
         print("  提示：没有任何释义来源也能出题，只是少了中文提示；--source lexicon 需要 yasno-corpus 词库。")
@@ -353,6 +368,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--words", default=None,
                    help="生词表文件（仅 --source lexicon）：每行一个词，或带 ru / lemma / word 列的 TSV"
                         "（如 yasno-reader 生词本导出的词表）；只出这些词的题")
+    g.add_argument("--lexicon", default=None,
+                   help="自定义词库 TSV 文件（仅 --source lexicon）：与 yasno-corpus 的 lexicon.tsv 同列"
+                        "（至少含 ru 和 stress 表头）；给了它就不需要装 yasno-corpus，也可搭配 --words")
     g.add_argument("--count", type=int, default=20, help="最多生成多少道题（默认 20）")
     g.add_argument("--seed", type=int, default=None, help="随机种子（便于复现同一套题）")
     g.add_argument("--out", default="drill.html", help="输出文件（默认 drill.html；扩展名决定格式）")

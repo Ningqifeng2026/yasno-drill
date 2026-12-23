@@ -76,6 +76,7 @@ python -m yasno_drill info
 | `--kinds stress,aspect,cloze` | 词库题型（仅 `--source lexicon`），也接受中文 `重音 / 体 / 挖空 / 变格 / 比较级 / 短尾 / 变位 / 过去时`；可选 `stress`（重音填空）/ `aspect`（体对应）/ `cloze`（例句挖空）/ `decl`（名词变格）/ `comp`（形容词比较级）/ `short`（形容词短尾）/ `conj`（动词变位，0.5.0）/ `past`（动词过去时，0.5.0）（默认八种都出） |
 | `--domains daily,business` | 词库领域过滤（仅 `--source lexicon`），可选 `daily / tech / travel / business / news / literature / education / health / science / language / general` |
 | `--words FILE` | **生词表过滤**（仅 `--source lexicon`，0.4.0）：每行一个词，或带表头的 TSV（取 `ru` / `lemma` / `word` 列）；只出这些原形的题 —— 给 `yasno-reader` 生词本出专项练习用（`python -m yasno_reader wordbook drill -o drill.html` 内部就走这个） |
+| `--lexicon FILE` | **自定义词库 TSV**（仅 `--source lexicon`，0.6.0）：与 `yasno-corpus` 的 `lexicon.tsv` 同列即可（表头至少含 `ru` 和 `stress`，`zh / pos / gender / aspect / pair / level / domain / example_ru / example_zh / note` 有多少用多少，多余列保留）；给了它就不需要装 `yasno-corpus`，可和 `--words` / `--levels` / `--domains` / `--kinds` 叠用 |
 | `--count 20` | 最多生成多少道题 |
 | `--seed 42` | 随机种子，便于复现同一套题 |
 | `--out drill.html` | 输出文件；**扩展名决定格式**（`.html` / `.tsv` / `.json`） |
@@ -144,7 +145,8 @@ q-0002	Я читаю интересную ___ в библиотеке.	книг�
   `python -m yasno_reader wordbook words -o words.txt` 导出词表再 `--words words.txt`；
 - `--kinds` 也接受中文：`重音`、`体`、`挖空`、`变格`、`比较级`、`短尾`、`变位`、`过去时`；
 - 判分归一化同时忽略组合重音符（输入 `сде́лать` 与 `сделать` 等价）；
-- 需要 `yasno-corpus`（`pip install yasno-corpus`，或把 `yasno-corpus` 仓库与本仓库并排放在同一目录）；没有它时 `--source lexicon` 返回退出码 3；
+- 默认需要 `yasno-corpus`（`pip install yasno-corpus`，或把 `yasno-corpus` 仓库与本仓库并排放在同一目录）；没有它时 `--source lexicon` 返回退出码 3；
+- **自定义词库（0.6.0）**：不想装 `yasno-corpus`（或想考自己的词表）时，用 `--lexicon FILE` 指定一个 TSV（表头至少 `ru`、`stress` 两列，其余列同 `lexicon.tsv`；`stress` 是 1 起的字符位置，即重读元音前的字符数 + 1，例如 `молоко → 6`）；空行 / `ru` 为空的行跳过，缺列或读不了返回退出码 3；
 - 仓库里有一份 20 题示例：[`examples/sample-lexicon-drill.html`](examples/sample-lexicon-drill.html)（种子 2026，0.5.0 起含八种题型）。
 
 词库专项的 TSV 示例（`--source lexicon --seed 2026`）：
@@ -231,10 +233,10 @@ tests/
 - 语料句子质量取决于来源；`yasno-corpus` 的句子带四级难度与领域标注，内置句只有 16 句；
 - 中文释义是可选增强：未安装 `yasno_reader` / `yasno_corpus` 时题面只显示原形与词性；
 - 切句是简单的 `.!?…` 规则，处理不了引号内句号等复杂情况；
-- 词库专项（`--source lexicon`）必须能读到 `yasno-corpus` 的 `lexicon.tsv`，否则退出码 3；
+- 词库专项（`--source lexicon`）默认读 `yasno-corpus` 的 `lexicon.tsv`，读不到（也没给 `--lexicon FILE`）时退出码 3；`--lexicon` 读的 TSV 缺 `ru` / `stress` 列或没有词条同样返回 3；
 - 重音题用「第几个元音」作答（文本输入不好直接打组合重音符），反馈里给出带重音的标准词形；
 - 例句挖空依赖 `pymorphy3` 还原词形：认不出变格 / 变位对应关系的词条不会出挖空题；固定搭配不出挖空（例句里就是原形）；
-- 词库的 C1 / C2 条目较少（C1 18 · C2 6），想练高级词请加 `--levels B2,C1,C2` 或在 `yasno-corpus` 里继续扩词库；
+- 词库的 C1 / C2 条目仍少于 A / B 级（`yasno-corpus` 1.12.0：C1 595 · C2 141），想练高级词请加 `--levels B2,C1,C2` 或用 `--lexicon` 自带词表；
 - 名词变格 / 比较级 / 短尾的词形由 pymorphy3 的词典推导：变体多或词典串味的词（如 `дверьми / дверями`、`большой → велик`）直接跳过，不出存疑题；
   `short` 只给阴性 / 中性 / 复数时靠 `short_question(..., gender=...)` 指定；推导出的词形**不带重音**（词典只给词形，不给派生词的重音）；
 - 比较级 / 短尾只考性质形容词（`Qual` 标记 + 白名单），个别词典标错的词（如 `песчаный`、`судебный`）已用黑名单排除，但难免还有漏网的。

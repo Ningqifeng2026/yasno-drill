@@ -2,6 +2,20 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.6.0] — 2026-12-23
+
+自定义词库：`--source lexicon` 新增 `--lexicon FILE`（TSV），不装 `yasno-corpus` 也能出词库题；同时修好干净环境下的 CI。
+
+### Added
+
+- `lexicon.load_lexicon_tsv(path)`：读自定义词库 TSV（UTF-8 / 带 BOM 均可）——表头必需，至少含 `ru` 与 `stress` 两列（`zh / pos / gender / aspect / pair / level / domain / example_ru / example_zh / note` 有多少用多少，多余列原样保留）；空行与 `ru` 为空的行跳过，值去首尾空白；缺列抛 `ValueError`，读不了抛 `OSError`。已从 `yasno_drill` 顶层导出。
+- `generate --source lexicon --lexicon FILE`：用自定义 TSV 代替 `yasno-corpus` 的 `lexicon.tsv`，可与 `--words` / `--kinds` / `--levels` / `--domains` 自由叠用；文件读不了 / 缺列 / 没有词条返回退出码 3（与未装 `yasno-corpus` 时一致）。`info` 在 `yasno_corpus` 不可用时会提示 `--lexicon` 用法。
+
+### Fixed
+
+- 测试 `test_cli_lexicon_words_file` 在没装 `yasno-corpus` 的干净环境（GitHub CI）里因退出码 3 失败：该用例改用 `--lexicon` 自带合成词库 TSV，**不再跳过**，CI 与本地都真实覆盖 `--words` 路径（干净 venv：38 passed, 5 skipped；本地含语料：43 passed）。
+- 文档同步：README 参数表补 `--lexicon`、修正「已知限制」里过时的 C1 / C2 条目数和 `--source lexicon` 退出码说明。
+
 ## [0.5.0] — 2026-12-23
 
 动词专项：词库题型新增 `conj`（动词变位：现在时 / 将来时）与 `past`（动词过去时），八种题型齐出。

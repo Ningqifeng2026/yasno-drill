@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+import csv
 import random
 import re
 from functools import lru_cache
@@ -213,6 +214,33 @@ def lexicon_available() -> bool:
 
 def lexicon_entry_count() -> int:
     return len(_load_lexicon())
+
+
+def load_lexicon_tsv(path: str) -> List[Dict[str, str]]:
+    """读取自定义词库 TSV（与 ``yasno-corpus`` 的 ``lexicon.tsv`` 同列即可，至少要有 ``ru`` 和 ``stress``）。
+
+    表头必需；空行（``ru`` 为空）跳过；多余列原样保留；值去掉首尾空白。
+    文件读不了 / 缺列抛 ``OSError`` / ``ValueError``。
+    """
+    with open(path, "r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f, delimiter="\t")
+        fields = [(name or "").strip() for name in (reader.fieldnames or [])]
+        missing = [c for c in ("ru", "stress") if c not in fields]
+        if missing:
+            raise ValueError(
+                "词库 TSV 缺少列: %s（需要表头，至少含 ru 和 stress 两列）" % "、".join(missing)
+            )
+        rows: List[Dict[str, str]] = []
+        for raw in reader:
+            row = {
+                (k or "").strip(): (v or "").strip()
+                for k, v in raw.items()
+                if isinstance(k, str)
+            }
+            if not row.get("ru"):
+                continue
+            rows.append(row)
+    return rows
 
 
 # ---------------------------------------------------------------- 重音工具

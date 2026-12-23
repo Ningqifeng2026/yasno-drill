@@ -23,6 +23,7 @@ from yasno_drill.lexicon import (  # noqa: E402
     lexicon_entry_count,
     lexicon_info,
     lexicon_pool,
+    load_lexicon_tsv,
     parse_kinds,
     past_questions,
     short_question,
@@ -429,20 +430,67 @@ def test_words_filter_and_read_words_file(tmp_path):
     assert read_words_file(str(p4)) == ["красивый"]
 
 
-def test_cli_lexicon_words_file(tmp_path):
-    _require_corpus()
+def _write_lexicon_tsv(path, rows):
+    cols = list(rows[0].keys())
+    lines = ["\t".join(cols)]
+    lines += ["\t".join(str(r.get(c, "")) for c in cols) for r in rows]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_load_lexicon_tsv(tmp_path):
+    p = tmp_path / "lex.tsv"
+    _write_lexicon_tsv(p, [MILK, BEAUTIFUL])
+    rows = load_lexicon_tsv(str(p))
+    assert [r["ru"] for r in rows] == ["молоко", "красивый"]
+    assert rows[0]["stress"] == "6" and rows[0]["gender"] == "n"
+    # 带 BOM 也能读；空行 / 无 ru 的行跳过；缺列报 ValueError；读不了报 OSError
+    p2 = tmp_path / "bom.tsv"
+    p2.write_bytes(b"\xef\xbb\xbf" + "ru\tstress\tzh\n\n\t3\t\nмолоко\t6\t牛奶\n".encode("utf-8"))
+    assert [r["ru"] for r in load_lexicon_tsv(str(p2))] == ["молоко"]
+    p3 = tmp_path / "onlyzh.tsv"
+    p3.write_text("zh\tru\n牛奶\tмолоко\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="stress"):
+        load_lexicon_tsv(str(p3))
+    with pytest.raises(OSError):
+        load_lexicon_tsv(str(tmp_path / "missing.tsv"))
+
+
+def test_cli_lexicon_words_file(tmp_path, monkeypatch):
+    lex = tmp_path / "lex.tsv"
+    _write_lexicon_tsv(lex, [MILK, DO, MADE, BREAD, BEAUTIFUL])
     words = tmp_path / "words.txt"
     words.write_text("красивый\nмолоко\n", encoding="utf-8")
     out = tmp_path / "q.json"
-    rc = cli_main(["generate", "--source", "lexicon", "--words", str(words), "--count", "8",
-                   "--seed", "3", "--format", "json", "--out", str(out)])
+    # --lexicon 指定自定义词库 TSV：不需要 yasno-corpus（CI 里也能真实跑 --words 路径）
+    rc = cli_main(["generate", "--source", "lexicon", "--lexicon", str(lex), "--words", str(words),
+                   "--count", "8", "--seed", "3", "--format", "json", "--out", str(out)])
     assert rc == 0
-    import json as _json
-
-    qs = _json.loads(out.read_text(encoding="utf-8"))
+    qs = json.loads(out.read_text(encoding="utf-8"))
     assert qs and all(q["lemma"] in ("красивый", "молоко") for q in qs)
+    # 不用 --words：全部词条都能从 --lexicon 出题
+    out2 = tmp_path / "all.json"
+    rc = cli_main(["generate", "--source", "lexicon", "--lexicon", str(lex), "--kinds", "stress",
+                   "--count", "10", "--seed", "1", "--format", "json", "--out", str(out2)])
+    assert rc == 0
+    qs2 = json.loads(out2.read_text(encoding="utf-8"))
+    assert qs2 and all(q["kind"] == "stress" for q in qs2)
+    assert {q["lemma"] for q in qs2} <= {"молоко", "красивый", "делать", "сделать"}
     # 空词表 / 读不了的词表 -> 退出码 2
     empty = tmp_path / "empty.txt"
     empty.write_text("\n# only comment\n", encoding="utf-8")
-    assert cli_main(["generate", "--source", "lexicon", "--words", str(empty), "--count", "4"]) == 2
-    assert cli_main(["generate", "--source", "lexicon", "--words", str(tmp_path / "missing.txt"), "--count", "4"]) == 2
+    assert cli_main(["generate", "--source", "lexicon", "--lexicon", str(lex), "--words", str(empty),
+                     "--count", "4"]) == 2
+    assert cli_main(["generate", "--source", "lexicon", "--lexicon", str(lex), "--words",
+                     str(tmp_path / "missing.txt"), "--count", "4"]) == 2
+    # 读不了 / 缺列 / 没有词条的 --lexicon 文件 -> 退出码 3
+    assert cli_main(["generate", "--source", "lexicon", "--lexicon", str(tmp_path / "missing.tsv"),
+                     "--count", "4"]) == 3
+    bad = tmp_path / "bad.tsv"
+    bad.write_text("ru\tzh\nмолоко\t牛奶\n", encoding="utf-8")
+    assert cli_main(["generate", "--source", "lexicon", "--lexicon", str(bad), "--count", "4"]) == 3
+    header_only = tmp_path / "header_only.tsv"
+    header_only.write_text("ru\tstress\n", encoding="utf-8")
+    assert cli_main(["generate", "--source", "lexicon", "--lexicon", str(header_only), "--count", "4"]) == 3
+    # 既没有 --lexicon 又没有 yasno_corpus -> 退出码 3
+    monkeypatch.setattr("yasno_drill.cli.lexicon_available", lambda: False)
+    assert cli_main(["generate", "--source", "lexicon", "--count", "4", "--out", str(tmp_path / "x.html")]) == 3

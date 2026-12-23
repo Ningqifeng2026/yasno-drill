@@ -11,6 +11,8 @@
 `Question.accepted` 支持等价答案（如比较级 красивей / 短尾变体）。
 0.5.0 起增动词两类：动词变位（现在时 / 将来时，6 个人称 / 数槽位，按体貌选时态）与
 动词过去时（阳性 / 阴性 / 中性 / 复数，带词形变体 accepted）。
+0.6.0 起 `--source lexicon` 支持 `--lexicon FILE` 自定义词库 TSV（`load_lexicon_tsv`），
+不装 `yasno-corpus` 也能出题。
 
 快速开始::
 
@@ -48,12 +50,13 @@ from .lexicon import (
     lexicon_available,
     lexicon_info,
     lexicon_pool,
+    load_lexicon_tsv,
     verb_conjugation_forms,
     verb_past_forms,
 )
 from .render import render, to_html, to_json, to_tsv
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 __all__ = [
     "__version__",
     "DEFAULT_POS",
@@ -74,6 +77,7 @@ __all__ = [
     "lexicon_available",
     "lexicon_info",
     "lexicon_pool",
+    "load_lexicon_tsv",
     "verb_conjugation_forms",
     "verb_past_forms",
 ]
