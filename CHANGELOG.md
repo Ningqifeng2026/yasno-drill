@@ -2,6 +2,35 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.5.0] — 2026-12-23
+
+动词专项：词库题型新增 `conj`（动词变位：现在时 / 将来时）与 `past`（动词过去时），八种题型齐出。
+
+### Added
+
+- `lexicon.verb_conjugation_forms(ru, aspect="")` / `lexicon.verb_past_forms(ru)`（0.5.0，pymorphy3 lexeme 推形）：
+  - 变位 6 个人称 / 数槽位（`я / ты / он/она / мы / вы / они`）；按词库 `aspect` 选时态：`ipf` → 现在时（`pres`）、
+    `pf` → 将来时（`futr`，同一套人称词尾）、体不明 / 双向体 → 两套都全时标 `both`（现在时/将来时同形，按 pres 词形出题）；
+    6 个槽位缺任何一个的动词整体跳过；
+  - 过去时 4 个槽位：阳性 `masc` / 阴性 `femn` / 中性 `neut` / 复数 `plur`；
+  - 用 OpenCorpora 语法标记过滤口语 / 古旧 / 错误 / 方言 / 缩写变体（`видют`、`хочем`、`ложу` 之类）；仍存在的等价变体
+    （`нажмём / нажнём`、`болеет / болит`）排第一的做答案、其余进 `Question.accepted`；词形小写、ё→е。
+- `lexicon.conj_questions(row)` / `lexicon.past_questions(row)`：
+  - `conj`：`делать → я ___`（题面含人称代词），`instruction`「写出动词的现在时第一人称单数形式（настоящее время, 1-е лицо единственное число）。」；`extra={"tense","person","number","form"}`；
+  - `past`：`делать → ___`，`instruction`「写出动词的过去时阳性形式（прошедшее время, мужской род）。」；`extra={"gender","form"}`；
+  - `Kind` 中英文别名：`变位` / `动词变位` / `动词` / `verb` → `conj`，`过去时` / `动词过去时` / `past tense` → `past`。
+- `LEX_KINDS` 扩为 8 类：`stress, aspect, cloze, decl, comp, short, conj, past`；`lexicon_pool` / `lexicon_info` / CLI `--kinds` / `info` 自动带上两类的题量。
+- 真实词库可出：动词变位 5232 题（886 动词 × 6 人称，其中体不明 / 双向体标 `both` 的 186 题）、动词过去时 3544 题（886 × 4）；
+  过滤后仅 3 个动词带等价变体（`нажать`、`болеть`、`заболеть`）。
+- `tests/test_lexicon.py`：`test_conj_and_past_questions_synthetic`（合成词条六人称 + 四性数、指令 / 特征 / `extra` / 判分、
+  非动词 / 非动词解析跳过）；真实词库池下限与抽题约束补 `conj` / `past` 分支。总测试数 41 → 42。
+
+### Changed
+
+- CLI `--source lexicon` 默认题型六种 → 八种（`--kinds` 缺省时全出）；`--kinds` 帮助文本与 `README.md` 同步。
+- `examples/sample-lexicon-drill.html` 重新生成（种子 2026，20 题，含八种题型）。
+- 依赖未变（仍只用 `pymorphy3`）。
+
 ## [0.4.0] — 2026-12-22
 
 生词本联动：`--words FILE` / `words=` 只出指定原形的题（给 `yasno-reader` 生词本出的专项练习用）。

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """基于 `yasno_corpus` 详细词库（lexicon.tsv）的专项练习。
 
-六种题型（`Question.kind`）：
+八种题型（`Question.kind`）：
 
 - ``stress``：重音填空 —— 给出不带重音的词，回答重音落在第几个元音上（1 起，从左到右）；
   反馈里展示带组合重音符（U+0301）的标准重音词形。
@@ -14,6 +14,10 @@
   列为可接受答案。
 - ``short``：形容词短尾 —— 给出原形，按性别 / 复数写短尾形式（красив / красива /
   красиво / красивы）；只保留与原形同词干的词形（большой → велик 这类 pymorphy 串味跳过）。
+- ``conj``：动词变位 —— 给出原形与人称代词，写出对应的人称 / 数词形（делать → я делаю；
+  完成体取将来时，双向体标「现在时/将来时」）；6 个人称 / 数槽位各一题。
+- ``past``：动词过去时 —— 给出原形，按 阳性 / 阴性 / 中性 / 复数 写过去时词形
+  （делал / делала / делало / делали）。
 
 词库来自可选依赖 `yasno_corpus`（``pip install yasno-corpus``，或把 `yasno-corpus`
 仓库与本仓库并排放置，`_paths.add_sibling_paths()` 会自动发现）。没有它时
@@ -30,7 +34,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from .generator import Question
 from .morph import get_morph, tokenize
 
-LEX_KINDS: Tuple[str, ...] = ("stress", "aspect", "cloze", "decl", "comp", "short")
+LEX_KINDS: Tuple[str, ...] = ("stress", "aspect", "cloze", "decl", "comp", "short", "conj", "past")
 DEFAULT_LEX_KINDS: Tuple[str, ...] = LEX_KINDS
 
 LEX_KIND_ZH = {
@@ -40,6 +44,8 @@ LEX_KIND_ZH = {
     "decl": "名词变格",
     "comp": "形容词比较级",
     "short": "形容词短尾",
+    "conj": "动词变位",
+    "past": "动词过去时",
 }
 
 KIND_ALIASES = {
@@ -62,6 +68,15 @@ KIND_ALIASES = {
     "短尾": "short",
     "短尾形式": "short",
     "形容词短尾": "short",
+    "conj": "conj",
+    "变位": "conj",
+    "动词变位": "conj",
+    "动词": "conj",
+    "verb": "conj",
+    "past": "past",
+    "过去时": "past",
+    "动词过去时": "past",
+    "past tense": "past",
 }
 
 #: 名词变格 / 形容词短尾的格 / 数 / 性（маленькие словарики для подсказок）
@@ -78,6 +93,27 @@ DECL_NUMBER_ZH = {"sing": "单数", "plur": "复数"}
 DECL_NUMBER_RU = {"sing": "единственное число", "plur": "множественное число"}
 SHORT_GENDERS: Tuple[str, ...] = ("masc", "femn", "neut", "plur")
 SHORT_GENDER_ZH = {"masc": "阳性", "femn": "阴性", "neut": "中性", "plur": "复数"}
+
+#: 动词变位的人称 / 数槽位与代词（0.5.0）
+CONJ_SLOTS: Tuple[Tuple[str, str, str], ...] = (
+    ("1per", "sing", "я"), ("2per", "sing", "ты"), ("3per", "sing", "он/она"),
+    ("1per", "plur", "мы"), ("2per", "plur", "вы"), ("3per", "plur", "они"),
+)
+CONJ_PERSON_ZH = {"1per": "第一人称", "2per": "第二人称", "3per": "第三人称"}
+CONJ_PERSON_RU = {"1per": "1-е лицо", "2per": "2-е лицо", "3per": "3-е лицо"}
+CONJ_TENSE_ZH = {"pres": "现在时", "futr": "将来时", "both": "现在时/将来时"}
+CONJ_TENSE_RU = {
+    "pres": "настоящее время",
+    "futr": "будущее время",
+    "both": "настоящее/будущее время, формы совпадают",
+}
+#: 动词过去时的性 / 复数槽位
+PAST_GENDERS: Tuple[str, ...] = ("masc", "femn", "neut", "plur")
+PAST_GENDER_ZH = {"masc": "阳性", "femn": "阴性", "neut": "中性", "plur": "复数"}
+PAST_GENDER_RU = {
+    "masc": "мужской род", "femn": "женский род",
+    "neut": "средний род", "plur": "множественное число",
+}
 
 #: -ие 名词的口语 -ье 写法（заданье / заданья……）
 _YE_VARIANT_RE = re.compile(r"ь(?=[еёюяи])")
@@ -103,6 +139,14 @@ _COMP_BLOCK = frozenset({
 })
 
 VOWELS = frozenset("аеёиоуыэюяАЕЁИОУЫЭЮЯ")
+
+#: OpenCorpora 里标成口语 / 古旧 / 错误 / 方言 / 缩写的词形不进题面答案
+#: （видют、хочем、ложу、победю 这类词典残留）
+_NONSTANDARD_GRAMMEMES = frozenset({
+    "Infr", "Arch", "Dist", "Erro", "Slng", "Abbr", "Trad", "Fixd", "Litr2",
+    "Impe", "Name", "Surn", "Patr", "Geox", "Orgn",
+    "V-be", "V-en", "V-er", "V-oy", "V-ej",
+})
 
 LEX_POS_TO_DRILL = {
     "noun": "NOUN",
@@ -617,12 +661,187 @@ def short_question(row: Dict[str, str], qid: str, gender: Optional[str] = None) 
     )
 
 
+# ---------------------------------------------------------------- 动词变位 / 过去时（0.5.0）
+
+def _verb_lexeme(ru: str):
+    """动词原形 lexeme → (pres, futr, past) 三个「槽位 → 词形列表」字典；解析失败返回 None。
+
+    过滤 OpenCorpora 标成口语 / 古旧 / 错误 / 缩写等的词形（видют、хочем、ложу 之类）。
+    """
+    p = _word_parse(ru, ("INFN", "VERB"))
+    if p is None:
+        return None
+    pres: Dict[Tuple[str, str], List[str]] = {}
+    futr: Dict[Tuple[str, str], List[str]] = {}
+    past: Dict[str, List[str]] = {}
+    for f in p.lexeme:
+        tag = f.tag
+        if {str(x) for x in tag.grammemes} & _NONSTANDARD_GRAMMEMES:
+            continue
+        if getattr(tag, "POS", "") != "VERB" or getattr(tag, "mood", "") != "indc":
+            continue
+        tense = getattr(tag, "tense", "") or ""
+        number = getattr(tag, "number", "") or ""
+        w = _fold(f.word)
+        if not w or " " in w:
+            continue
+        if tense in ("pres", "futr"):
+            person = getattr(tag, "person", "") or ""
+            if person in CONJ_PERSON_ZH and number in DECL_NUMBER_ZH:
+                (pres if tense == "pres" else futr).setdefault((person, number), []).append(w)
+        elif tense == "past":
+            gender = getattr(tag, "gender", "") or ""
+            key = gender if (number == "sing" and gender in PAST_GENDER_ZH) else ("plur" if number == "plur" else "")
+            if key:
+                past.setdefault(key, []).append(w)
+    return pres, futr, past
+
+
+@lru_cache(maxsize=4096)
+def verb_conjugation_forms(ru: str, aspect: str = "") -> Tuple[Tuple[str, str, str, Tuple[str, ...]], ...]:
+    """动词现在时 / 将来时变位 ``((时态, 人称, 数, (词形...)), ...)``，按 ``CONJ_SLOTS`` 顺序。
+
+    时态按词库的 ``aspect`` 选：``ipf`` → ``pres``（现在时）、``pf`` → ``futr``（将来时，
+    形式上就是同一套人称词尾）、体不明 / 双向体 ``""`` → 两套都全时取 ``both``
+    （现在时与将来时同形，出题用 pres 词形）。6 个人称 / 数槽位缺任何一个的动词
+    整体放弃。词形小写、ё→е；同一槽位的等价变体排第一的是答案，其余进 ``accepted``
+    （нажмём / нажнём、болеет / болит）。
+    """
+    lex = _verb_lexeme(ru) if ru else None
+    if lex is None:
+        return ()
+    pres, futr, _ = lex
+    need = {(person, number) for person, number, _ in CONJ_SLOTS}
+    pres_ok = need <= set(pres)
+    futr_ok = need <= set(futr)
+    if aspect == "pf":
+        if not futr_ok:
+            return ()
+        tense, slots = "futr", futr
+    elif aspect == "ipf":
+        if not pres_ok:
+            return ()
+        tense, slots = "pres", pres
+    elif pres_ok and futr_ok:
+        tense, slots = "both", pres
+    elif pres_ok:
+        tense, slots = "pres", pres
+    elif futr_ok:
+        tense, slots = "futr", futr
+    else:
+        return ()
+    out: List[Tuple[str, str, str, Tuple[str, ...]]] = []
+    for person, number, _ in CONJ_SLOTS:
+        forms = _dedupe(slots.get((person, number), []))
+        if forms:
+            out.append((tense, person, number, tuple(forms)))
+    return tuple(out)
+
+
+@lru_cache(maxsize=4096)
+def verb_past_forms(ru: str) -> Tuple[Tuple[str, Tuple[str, ...]], ...]:
+    """动词过去时词形 ``((性 / 复数, (词形...)), ...)``，槽位取 masc / femn / neut / plur。"""
+    lex = _verb_lexeme(ru) if ru else None
+    if lex is None:
+        return ()
+    past = lex[2]
+    out: List[Tuple[str, Tuple[str, ...]]] = []
+    for key in PAST_GENDERS:
+        forms = _dedupe(past.get(key, []))
+        if forms:
+            out.append((key, tuple(forms)))
+    return tuple(out)
+
+
+def conj_questions(row: Dict[str, str]) -> List[Question]:
+    """动词变位：6 个人称 / 数槽位各出一题（делать → я ___ / ты ___ …）。"""
+    if (row.get("pos") or "").strip().lower() != "verb":
+        return []
+    ru = (row.get("ru") or "").strip()
+    slots = verb_conjugation_forms(ru, (row.get("aspect") or "").strip()) if ru else ()
+    if not slots:
+        return []
+    pos, pos_zh = _pos_fields(row)
+    pronouns = {(person, number): pron for person, number, pron in CONJ_SLOTS}
+    out: List[Question] = []
+    for tense, person, number, forms in slots:
+        answer, accepted = forms[0], list(forms[1:])
+        tense_zh, person_zh, num_zh = CONJ_TENSE_ZH[tense], CONJ_PERSON_ZH[person], DECL_NUMBER_ZH[number]
+        out.append(Question(
+            id="q-0000",
+            sentence=(row.get("example_ru") or "").strip(),
+            prompt="%s → %s ___" % (ru, pronouns[(person, number)]),
+            word=answer,
+            lemma=ru,
+            pos=pos,
+            pos_zh=pos_zh,
+            features=[tense_zh, person_zh + num_zh] + _variants_note(accepted),
+            gloss=(row.get("zh") or "").strip(),
+            source="lexicon",
+            level=(row.get("level") or "").strip(),
+            domain=(row.get("domain") or "").strip(),
+            zh=(row.get("example_zh") or "").strip(),
+            kind="conj",
+            instruction="写出动词的%s%s%s形式（%s, %s %s）。"
+            % (tense_zh, person_zh, num_zh, CONJ_TENSE_RU[tense], CONJ_PERSON_RU[person], DECL_NUMBER_RU[number]),
+            answer_display=answer,
+            context_label="例句",
+            extra={"tense": tense, "person": person, "number": number, "form": answer},
+            accepted=accepted,
+        ))
+    return out
+
+
+def past_questions(row: Dict[str, str]) -> List[Question]:
+    """动词过去时：阳性 / 阴性 / 中性 / 复数 各出一题。"""
+    if (row.get("pos") or "").strip().lower() != "verb":
+        return []
+    ru = (row.get("ru") or "").strip()
+    slots = verb_past_forms(ru) if ru else ()
+    if not slots:
+        return []
+    pos, pos_zh = _pos_fields(row)
+    out: List[Question] = []
+    for key, forms in slots:
+        answer, accepted = forms[0], list(forms[1:])
+        gender_zh = PAST_GENDER_ZH[key]
+        out.append(Question(
+            id="q-0000",
+            sentence=(row.get("example_ru") or "").strip(),
+            prompt="%s → ___" % ru,
+            word=answer,
+            lemma=ru,
+            pos=pos,
+            pos_zh=pos_zh,
+            features=["过去时", gender_zh] + _variants_note(accepted),
+            gloss=(row.get("zh") or "").strip(),
+            source="lexicon",
+            level=(row.get("level") or "").strip(),
+            domain=(row.get("domain") or "").strip(),
+            zh=(row.get("example_zh") or "").strip(),
+            kind="past",
+            instruction="写出动词的过去时%s形式（прошедшее время, %s）。" % (gender_zh, PAST_GENDER_RU[key]),
+            answer_display=answer,
+            context_label="例句",
+            extra={"gender": key, "form": answer},
+            accepted=accepted,
+        ))
+    return out
+
+
 _BUILDERS = {
     "stress": stress_question,
     "aspect": aspect_question,
     "cloze": cloze_question,
     "comp": comp_question,
     "short": short_question,
+}
+
+#: 一个词条出多题的题型（池里直接 extend）
+_MULTI_BUILDERS = {
+    "decl": decl_questions,
+    "conj": conj_questions,
+    "past": past_questions,
 }
 
 
@@ -672,8 +891,8 @@ def lexicon_pool(
         if wd is not None and _fold(r.get("ru", "")) not in wd:
             continue
         for k in wanted:
-            if k == "decl":
-                pools[k].extend(decl_questions(r))
+            if k in _MULTI_BUILDERS:
+                pools[k].extend(_MULTI_BUILDERS[k](r))
                 continue
             if k == "aspect":
                 q = aspect_question(r, "q-0000", by_ru)

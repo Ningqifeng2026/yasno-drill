@@ -18,15 +18,19 @@ from yasno_drill.lexicon import (  # noqa: E402
     build_lexicon_questions,
     cloze_question,
     comp_question,
+    conj_questions,
     decl_questions,
     lexicon_entry_count,
     lexicon_info,
     lexicon_pool,
     parse_kinds,
+    past_questions,
     short_question,
     stress_index,
     stress_question,
     stressed,
+    verb_conjugation_forms,
+    verb_past_forms,
     vowel_ordinal,
 )
 from yasno_drill.render import TSV_COLUMNS, render  # noqa: E402
@@ -180,6 +184,51 @@ def test_comp_and_short_questions_synthetic():
     assert short_question(_row(ru="гордый", stress="2", zh="骄傲的", pos="adj"), "q-1", gender="masc").word == "горд"
 
 
+def test_conj_and_past_questions_synthetic():
+    # 未完成体：现在时变位（я делаю … они делают）
+    conj = {(q.extra["person"], q.extra["number"]): q for q in conj_questions(DO)}
+    assert len(conj) == 6 and all(q.kind == "conj" for q in conj.values())
+    assert conj[("1per", "sing")].word == "делаю"
+    assert conj[("2per", "sing")].word == "делаешь"
+    assert conj[("3per", "sing")].word == "делает"
+    assert conj[("1per", "plur")].word == "делаем"
+    assert conj[("2per", "plur")].word == "делаете"
+    assert conj[("3per", "plur")].word == "делают"
+    q = conj[("1per", "sing")]
+    assert q.prompt == "делать → я ___" and q.lemma == "делать" and q.answer_display == "делаю"
+    assert q.instruction == "写出动词的现在时第一人称单数形式（настоящее время, 1-е лицо единственное число）。"
+    assert q.features == ["现在时", "第一人称单数"] and q.context_label == "例句"
+    assert q.extra == {"tense": "pres", "person": "1per", "number": "sing", "form": "делаю"}
+    assert q.gloss == "做" and q.zh == DO["example_zh"] and q.pos == "VERB" and q.pos_zh == "动词"
+    assert check_answer(q, "делаю") and check_answer(q, "ДЕЛАЮ") and not check_answer(q, "делаешь")
+    # 完成体：将来时变位（сделаю … сделают），指令标将来时
+    made = {(x.extra["person"], x.extra["number"]): x for x in conj_questions(MADE)}
+    assert made[("1per", "sing")].word == "сделаю" and made[("3per", "plur")].word == "сделают"
+    assert made[("1per", "sing")].extra["tense"] == "futr"
+    assert "将来时第一人称单数" in made[("1per", "sing")].instruction
+    # 过去时：阳性 / 阴性 / 中性 / 复数
+    past = {x.extra["gender"]: x for x in past_questions(DO)}
+    assert len(past) == 4 and all(x.kind == "past" for x in past.values())
+    assert past["masc"].word == "делал" and past["femn"].word == "делала"
+    assert past["neut"].word == "делало" and past["plur"].word == "делали"
+    pm = past["masc"]
+    assert pm.prompt == "делать → ___" and pm.features == ["过去时", "阳性"]
+    assert pm.instruction == "写出动词的过去时阳性形式（прошедшее время, мужской род）。"
+    assert pm.extra == {"gender": "masc", "form": "делал"}
+    assert check_answer(pm, "делал") and not check_answer(pm, "делала")
+    made_past = {x.extra["gender"]: x.word for x in past_questions(MADE)}
+    assert made_past == {"masc": "сделал", "femn": "сделала", "neut": "сделало", "plur": "сделали"}
+    # 非动词 / 无解析 → 不出题
+    assert conj_questions(MILK) == [] and past_questions(BEAUTIFUL) == []
+    # pymorphy 对不认识的 -ть 形式会猜词形；拿解析不成动词的词（名词）验证跳过
+    assert conj_questions(_row(ru="молоко", pos="verb", aspect="ipf")) == []
+    assert past_questions(_row(ru="молоко", pos="verb")) == []
+    # 底层解析：6 人称格子 + 4 个过去时格子
+    forms = verb_conjugation_forms("делать", "ipf")
+    assert [t for t, _, _, _ in forms] == ["pres"] * 6
+    assert forms[0][3][0] == "делаю" and len(verb_past_forms("делать")) == 4
+
+
 # ---------------------------------------------------------------- 题型解析 / 抽样 / 判分兼容
 
 def test_parse_kinds():
@@ -203,7 +252,7 @@ def test_build_lexicon_questions_synthetic_rows():
     rows = [MILK, DO, MADE, BREAD, BEAUTIFUL]
     qs = build_lexicon_questions(count=10, seed=5, rows=rows)
     kinds = [q.kind for q in qs]
-    # 合成数据里六种题型都能出：重音 / 体对应 / 挖空 / 变格 / 比较级 / 短尾
+    # 合成数据里八种题型都能出：重音 / 体对应 / 挖空 / 变格 / 比较级 / 短尾 / 动词变位 / 过去时
     assert set(kinds) == set(LEX_KINDS)
     assert [q.id for q in qs] == ["q-%04d" % i for i in range(1, len(qs) + 1)]
     # seed 可复现
@@ -249,7 +298,8 @@ def test_lexicon_real_corpus_pools():
     pools = info["pools"]
     assert pools["stress"] >= 1000 and pools["aspect"] >= 400 and pools["cloze"] >= 500
     assert pools["decl"] >= 1000 and pools["comp"] >= 200 and pools["short"] >= 200
-    # 真实抽题：六种题型都出现、可判分、约束成立
+    assert pools["conj"] >= 3000 and pools["past"] >= 2000
+    # 真实抽题：八种题型都出现、可判分、约束成立
     qs = build_lexicon_questions(count=18, seed=11)
     assert len(qs) == 18 and {q.kind for q in qs} == set(LEX_KINDS)
     for q in qs:
@@ -275,6 +325,21 @@ def test_lexicon_real_corpus_pools():
             assert q.prompt == "%s → ___" % q.lemma and q.word != q.lemma.casefold()
             assert q.word == q.extra["form"] and q.pos == "ADJF"
             assert not q.word.startswith("по")
+        elif q.kind == "conj":
+            assert q.prompt.startswith(q.lemma + " → ") and q.prompt.endswith(" ___")
+            pron = q.prompt[len(q.lemma) + 3:-4]
+            assert pron in {"я", "ты", "он/она", "мы", "вы", "они"}
+            assert q.extra["tense"] in {"pres", "futr", "both"}
+            assert q.extra["person"] in {"1per", "2per", "3per"}
+            assert q.extra["number"] in {"sing", "plur"}
+            assert q.word == q.extra["form"] and q.word != q.lemma
+            assert q.pos == "VERB" and q.features[0] in {"现在时", "将来时", "现在时/将来时"}
+        elif q.kind == "past":
+            assert q.prompt == "%s → ___" % q.lemma
+            assert q.extra["gender"] in {"masc", "femn", "neut", "plur"}
+            assert q.word == q.extra["form"] and q.word != q.lemma
+            assert q.pos == "VERB" and q.features[0] == "过去时"
+            assert q.features[1] in {"阳性", "阴性", "中性", "复数"}
         else:  # short
             assert q.kind == "short" and q.word != q.lemma.casefold()
             assert q.extra["gender"] in {"masc", "femn", "neut", "plur"}

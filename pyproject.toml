@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yasno-drill"
-version = "0.4.0"
-description = "Yasno Drill — offline Russian word-form fill-in-the-blank (词形填空) exercise generator plus stress / aspect-pair / cloze / noun-declension / adjective comparative & short-form drills from the Yasno lexicon, exporting a single-file HTML quiz, Anki-friendly TSV and JSON"
+version = "0.5.0"
+description = "Yasno Drill — offline Russian word-form fill-in-the-blank (词形填空) exercise generator plus stress / aspect-pair / cloze / noun-declension / adjective comparative & short-form / verb conjugation & past-tense drills from the Yasno lexicon, exporting a single-file HTML quiz, Anki-friendly TSV and JSON"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }

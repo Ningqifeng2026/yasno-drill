@@ -338,14 +338,15 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--source", default="auto", choices=("auto", "builtin", "corpus", "text", "lexicon"),
                    help="题目来源：auto（优先 yasno_corpus 句子，否则内置）/ builtin / corpus / text / "
                         "lexicon（yasno_corpus 词库专项：重音填空 / 体对应 / 例句挖空 / 名词变格 / "
-                        "形容词比较级 / 形容词短尾）（默认 auto）")
+                        "形容词比较级 / 形容词短尾 / 动词变位 / 动词过去时）（默认 auto）")
     g.add_argument("--file", default=None, help="--source text 时的文本文件（UTF-8）")
     g.add_argument("--levels", default=None, help="只看某些难度，逗号分隔，如 A2,B1（builtin / corpus / lexicon）")
     g.add_argument("--only", default=None, help="出题词性，逗号分隔：nouns, adjectives, verbs（默认三者都出；lexicon 不用）")
     g.add_argument("--kinds", default=None,
                    help="词库题型（仅 --source lexicon），逗号分隔：stress（重音填空）/ aspect（体对应）/ "
-                        "cloze（例句挖空）/ decl（名词变格）/ comp（形容词比较级）/ short（形容词短尾），"
-                        "也可用中文：重音 / 体 / 挖空 / 变格 / 比较级 / 短尾（默认六种都出）")
+                        "cloze（例句挖空）/ decl（名词变格）/ comp（形容词比较级）/ short（形容词短尾）/ "
+                        "conj（动词变位，现在时 / 将来时结合体貌）/ past（动词过去时），"
+                        "也可用中文：重音 / 体 / 挖空 / 变格 / 比较级 / 短尾 / 变位 / 过去时（默认八种都出）")
     g.add_argument("--domains", default=None,
                    help="词库领域过滤（仅 --source lexicon），逗号分隔，如 daily,business；"
                         "可选 daily / tech / travel / business / news / literature / education / health / science / language / general")

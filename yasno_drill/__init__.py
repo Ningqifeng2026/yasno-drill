@@ -9,6 +9,8 @@
 重音填空（重音在第几个元音）、体对应（未完成体 ↔ 完成体）、例句挖空（例句里的变格 / 变位词形）。
 0.3.0 起词库专项再增三类形态题：名词变格（格 + 数）、形容词比较级、形容词短尾；
 `Question.accepted` 支持等价答案（如比较级 красивей / 短尾变体）。
+0.5.0 起增动词两类：动词变位（现在时 / 将来时，6 个人称 / 数槽位，按体貌选时态）与
+动词过去时（阳性 / 阴性 / 中性 / 复数，带词形变体 accepted）。
 
 快速开始::
 
@@ -20,7 +22,7 @@
     open("drill.html", "w", encoding="utf-8").write(to_html(qs))
 
     from yasno_drill import build_lexicon_questions
-    lex_qs = build_lexicon_questions(count=12, seed=7)   # 六类题：重音 / 体对应 / 挖空 / 变格 / 比较级 / 短尾
+    lex_qs = build_lexicon_questions(count=12, seed=7)   # 八类题：重音 / 体 / 挖空 / 变格 / 比较级 / 短尾 / 变位 / 过去时
 
 命令行::
 
@@ -46,10 +48,12 @@ from .lexicon import (
     lexicon_available,
     lexicon_info,
     lexicon_pool,
+    verb_conjugation_forms,
+    verb_past_forms,
 )
 from .render import render, to_html, to_json, to_tsv
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 __all__ = [
     "__version__",
     "DEFAULT_POS",
@@ -70,4 +74,6 @@ __all__ = [
     "lexicon_available",
     "lexicon_info",
     "lexicon_pool",
+    "verb_conjugation_forms",
+    "verb_past_forms",
 ]
