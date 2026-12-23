@@ -430,6 +430,7 @@ def test_words_filter_and_read_words_file(tmp_path):
 
 
 def test_cli_lexicon_words_file(tmp_path):
+    _require_corpus()
     words = tmp_path / "words.txt"
     words.write_text("красивый\nмолоко\n", encoding="utf-8")
     out = tmp_path / "q.json"
